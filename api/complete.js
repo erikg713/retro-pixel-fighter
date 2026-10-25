@@ -39,6 +39,7 @@ module.exports = async (req, res) => {
       method: 'POST',
       headers: { 'Authorization': 'Key ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ txid: txid }),
+      signal: AbortSignal.timeout(30000),
     });
     const text = await r.text();
     if (!r.ok) return res.status(502).json({ ok: false, error: 'Pi complete failed', detail: text.slice(0, 300) });

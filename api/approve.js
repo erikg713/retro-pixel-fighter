@@ -32,6 +32,9 @@ module.exports = async (req, res) => {
     const r = await fetch(PI_API + '/' + encodeURIComponent(paymentId) + '/approve', {
       method: 'POST',
       headers: { 'Authorization': 'Key ' + key },
+      // Bound the Pi call so a hung upstream can never wedge this function:
+      // it fails fast (502) instead of leaving Pi waiting until its own timeout.
+      signal: AbortSignal.timeout(30000),
     });
     const text = await r.text();
     if (!r.ok) return res.status(502).json({ ok: false, error: 'Pi approve failed', detail: text.slice(0, 300) });
