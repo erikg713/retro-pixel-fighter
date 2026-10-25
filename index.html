@@ -1446,11 +1446,29 @@
     function shopMsg(t){ shopMsgEl.textContent = t; }
     function backendReady(){ return !!(PI_CONFIG.backendBaseUrl && PI_CONFIG.backendBaseUrl.length > 4); }
     function postBackend(path, payload){
-      if (!backendReady()) return Promise.resolve(false);
-      return fetch(PI_CONFIG.backendBaseUrl.replace(/\/+$/, "") + "/" + path, {
+      /* Returns { ok, status, detail } so the shop can show the server's
+         exact answer instead of a generic failure — that detail is what
+         distinguishes a bad key, a Pi rejection, and a network stall. */
+      if (!backendReady()) return Promise.resolve({ ok: false, status: 0, detail: "no server configured" });
+      var ctrl = null;
+      try {
+        ctrl = new AbortController();
+        setTimeout(function(){ try { ctrl.abort(); } catch(e){} }, 45000);
+      } catch(e){ ctrl = null; }
+      var opts = {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
-      }).then(function(r){ return r.ok; }).catch(function(){ return false; });
+      };
+      if (ctrl) opts.signal = ctrl.signal;
+      return fetch(PI_CONFIG.backendBaseUrl.replace(/\/+$/, "") + "/" + path, opts).then(function(r){
+        return r.text().then(function(t){
+          var detail = "";
+          try { var j = JSON.parse(t); detail = (j && (j.detail || j.error)) || ""; } catch(e){}
+          return { ok: r.ok, status: r.status, detail: (detail || t || "").slice(0, 160) };
+        });
+      }).catch(function(e){
+        return { ok: false, status: 0, detail: "network error (" + (e && e.name ? e.name : "fetch failed") + ")" };
+      });
     }
     function grantItem(item){
       if (!item) return;
@@ -1467,8 +1485,8 @@
       /* a previous payment was left unfinished — ask the server to complete it */
       if (!payment || !payment.identifier) return;
       var txid = payment.transaction && payment.transaction.txid;
-      postBackend("complete", { paymentId: payment.identifier, txid: txid }).then(function(ok){
-        if (ok && payment.metadata && payment.metadata.itemId){
+      postBackend("complete", { paymentId: payment.identifier, txid: txid }).then(function(res){
+        if (res.ok && payment.metadata && payment.metadata.itemId){
           grantItem(shopItem(payment.metadata.itemId));
           shopMsg("Recovered an earlier payment — your item was delivered.");
         }
@@ -1501,15 +1519,16 @@
           metadata: { itemId: item.id }
         }, {
           onReadyForServerApproval: function(paymentId){
-            shopMsg("Payment created — the game server is approving it…");
-            postBackend("approve", { paymentId: paymentId }).then(function(ok){
-              if (!ok) shopMsg("The game server didn't approve that payment, so it can't settle. Check the backend and its Pi Platform API key — nothing was granted.");
+            shopMsg("Payment created — the game server is approving it… (payment " + paymentId + ")");
+            postBackend("approve", { paymentId: paymentId }).then(function(res){
+              if (res.ok) shopMsg("Server approved — finish it in your wallet and the item will be delivered.");
+              else shopMsg("The game server didn't approve that payment (server said: " + res.status + " " + res.detail + "). Nothing was granted.");
             });
           },
           onReadyForServerCompletion: function(paymentId, txid){
-            postBackend("complete", { paymentId: paymentId, txid: txid }).then(function(ok){
-              if (ok){ grantItem(item); shopMsg("Payment complete — " + item.name + " is yours. Enjoy!"); sfx("coin"); }
-              else shopMsg("The game server couldn't complete that payment. If Pi left your wallet, sign in again and the game will try to recover it — nothing was granted yet.");
+            postBackend("complete", { paymentId: paymentId, txid: txid }).then(function(res){
+              if (res.ok){ grantItem(item); shopMsg("Payment complete — " + item.name + " is yours. Enjoy!"); sfx("coin"); }
+              else shopMsg("The game server couldn't complete that payment (server said: " + res.status + " " + res.detail + "). If Pi left your wallet, sign in again and the game will try to recover it — nothing was granted yet.");
             });
           },
           onCancel: function(){ shopMsg("Payment cancelled — no Pi was spent."); },
