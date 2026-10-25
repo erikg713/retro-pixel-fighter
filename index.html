@@ -1,0 +1,1591 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Retro Pixel Fighter</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
+    <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+    <script>
+    /* ================================================================
+       SITE CONFIG — EDIT THESE VALUES TO GO LIVE
+       ----------------------------------------------------------------
+       PI_CONFIG: Pi Network shop payments. sandbox:true = test-Pi in
+       the Pi Browser sandbox (Developer Portal "sandbox" app). For
+       mainnet set sandbox:false. backendBaseUrl must point at YOUR
+       game server, which holds the Pi Platform API key (from the Pi
+       Developer Portal — never put that key in this page) and exposes:
+         POST {backendBaseUrl}/approve   { paymentId }
+         POST {backendBaseUrl}/complete  { paymentId, txid }
+       The server calls the Pi Platform API to approve/complete each
+       payment; until it is configured, Pi buys stay disabled.
+       ================================================================ */
+    var PI_CONFIG = {
+      sandbox: true,          /* true = test-Pi sandbox, false = mainnet */
+      backendBaseUrl: ""      /* e.g. "https://your-server.example.com/pi" */
+    };
+    </script>
+    <style>
+      :root{
+        --bg:#07070f;
+        --panel:#101020;
+        --panel2:#16162a;
+        --line:#2c2c4c;
+        --ink:#e8e6df;
+        --dim:#9a97ad;
+        --red:#ff3b3b;
+        --cyan:#2ee6ff;
+        --gold:#ffd23e;
+        --green:#3dff7c;
+        --pink:#ff5d8f;
+      }
+      *{ box-sizing:border-box; }
+      html,body{ margin:0; padding:0; }
+      body{
+        background:var(--bg);
+        color:var(--ink);
+        font-family:"VT323", ui-monospace, monospace;
+        font-size:20px;
+        line-height:1.35;
+        -webkit-font-smoothing:antialiased;
+      }
+      .px{ font-family:"Press Start 2P", monospace; }
+      .wrap{ max-width:1060px; margin:0 auto; padding:14px 14px 40px; }
+
+      /* ---------- wallet bar ---------- */
+      .walletbar{
+        display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between;
+        background:var(--panel); border:2px solid var(--line); padding:10px 12px;
+        box-shadow:0 4px 0 #000;
+      }
+      .walletbar .left{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+      .coin{ width:18px; height:18px; background:var(--gold); border:3px solid #a87f00; display:inline-block; image-rendering:pixelated; }
+      .addr{ color:var(--cyan); letter-spacing:.5px; }
+      .bal{ color:var(--gold); }
+      .wbtn{
+        font-family:"Press Start 2P", monospace; font-size:11px; cursor:pointer;
+        background:var(--cyan); color:#06222a; border:0; padding:10px 12px;
+        box-shadow:0 4px 0 #0e7d94; text-transform:uppercase;
+      }
+      .wbtn:active{ transform:translateY(3px); box-shadow:0 1px 0 #0e7d94; }
+      .wbtn.ghost{ background:transparent; color:var(--cyan); border:2px solid var(--cyan); box-shadow:none; padding:8px 10px; }
+      .wbtn:disabled{ opacity:.45; cursor:not-allowed; }
+      .tiny{ font-size:16px; color:var(--dim); }
+
+      /* ---------- screens ---------- */
+      h1.title{
+        font-family:"Press Start 2P", monospace; font-size:clamp(20px,4.5vw,34px);
+        text-align:center; margin:26px 0 4px; color:var(--ink); line-height:1.5;
+      }
+      h1.title .r{ color:var(--red); } h1.title .c{ color:var(--cyan); }
+      .tagline{ text-align:center; color:var(--dim); font-size:22px; margin:0 0 18px; }
+      .secttl{ font-family:"Press Start 2P", monospace; font-size:13px; color:var(--gold); margin:22px 0 12px; text-transform:uppercase; }
+
+      .cards{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+      @media (max-width:820px){ .cards{ grid-template-columns:repeat(2,1fr); } }
+      .card{
+        background:var(--panel2); border:2px solid var(--line); padding:12px 10px 10px;
+        cursor:pointer; text-align:center; position:relative; box-shadow:0 4px 0 #000;
+      }
+      .card:hover{ border-color:var(--dim); }
+      .card.sel{ border-color:var(--gold); box-shadow:0 0 0 2px var(--gold), 0 4px 0 #000; }
+      .card canvas{ width:96px; height:114px; image-rendering:pixelated; }
+      .card .nm{ font-family:"Press Start 2P", monospace; font-size:13px; margin:8px 0 2px; }
+      .card .style{ color:var(--dim); font-size:17px; margin:0 0 8px; }
+      .rarity{
+        position:absolute; top:8px; left:8px; font-family:"Press Start 2P", monospace; font-size:8px;
+        padding:4px 5px; color:#0a0a14; background:var(--cyan);
+      }
+      .stat{ display:flex; align-items:center; gap:6px; font-size:16px; color:var(--dim); margin:3px 0; text-align:left; }
+      .stat .lab{ width:34px; }
+      .bar{ flex:1; height:8px; background:#26263e; }
+      .bar i{ display:block; height:100%; background:var(--green); }
+      .bar i.pw{ background:var(--red); } .bar i.sp{ background:var(--cyan); }
+
+      .opts{ display:flex; flex-wrap:wrap; gap:14px; margin-top:18px; }
+      .optbox{ background:var(--panel); border:2px solid var(--line); padding:10px 12px; flex:1 1 200px; }
+      .optbox .lab{ font-family:"Press Start 2P", monospace; font-size:10px; color:var(--dim); display:block; margin-bottom:8px; }
+      .seg{ display:flex; gap:6px; flex-wrap:wrap; }
+      .seg button{
+        font-family:"VT323", monospace; font-size:19px; cursor:pointer;
+        background:#1d1d33; color:var(--ink); border:2px solid var(--line); padding:5px 12px;
+      }
+      .seg button.on{ background:var(--gold); color:#231a00; border-color:var(--gold); }
+
+      .bigfight{
+        display:block; width:100%; margin-top:18px; padding:18px;
+        font-family:"Press Start 2P", monospace; font-size:18px; cursor:pointer;
+        background:var(--red); color:#fff; border:0; box-shadow:0 6px 0 #8f1414; text-transform:uppercase;
+      }
+      .bigfight:active{ transform:translateY(4px); box-shadow:0 2px 0 #8f1414; }
+
+      /* ---------- stage ---------- */
+      .hidden{ display:none !important; }
+      .hud{ display:grid; grid-template-columns:1fr auto 1fr; gap:10px; align-items:start; margin-bottom:8px; }
+      .pname{ font-family:"Press Start 2P", monospace; font-size:12px; margin-bottom:5px; }
+      .pname.r{ text-align:right; }
+      .hpwrap{ height:20px; background:#26263e; border:2px solid #000; position:relative; overflow:hidden; }
+      .hpwrap .ghost{ position:absolute; inset:0; background:#f5f0e6; transition:width .7s ease .35s; }
+      .hpwrap .hp{ position:absolute; inset:0; background:var(--green); transition:width .12s linear; }
+      .hpwrap.low .hp{ background:var(--red); }
+      .hpwrap.flip .ghost,.hpwrap.flip .hp{ right:0; left:auto; }
+      .pips{ display:flex; gap:5px; margin-top:5px; }
+      .pips.r{ justify-content:flex-end; }
+      .pip{ width:12px; height:12px; background:#26263e; border:2px solid #000; }
+      .pip.won{ background:var(--gold); }
+      .timer{
+        font-family:"Press Start 2P", monospace; font-size:22px; color:#fff;
+        background:#000; border:2px solid var(--line); padding:8px 10px; text-align:center; min-width:74px;
+      }
+      .combo{ font-family:"Press Start 2P", monospace; font-size:11px; color:var(--gold); min-height:16px; margin-top:5px; }
+      .combo.r{ text-align:right; }
+
+      .stagebox{ position:relative; border:3px solid var(--line); box-shadow:0 6px 0 #000; background:#000; }
+      canvas#game{ display:block; width:100%; height:auto; image-rendering:pixelated; }
+      .scan{
+        pointer-events:none; position:absolute; inset:0;
+        background:repeating-linear-gradient(to bottom, rgba(0,0,0,.16) 0 2px, transparent 2px 4px);
+        mix-blend-mode:multiply;
+      }
+      .banner{
+        position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+        text-align:center; pointer-events:none; padding:16px;
+      }
+      .banner .big{
+        font-family:"Press Start 2P", monospace; font-size:clamp(24px,6vw,52px); color:#fff;
+        text-shadow:4px 4px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000;
+      }
+      .banner .big.ko{ color:var(--red); }
+      .banner .sub{ font-family:"Press Start 2P", monospace; font-size:clamp(11px,2.4vw,16px); color:var(--gold); margin-top:14px; text-shadow:2px 2px 0 #000; }
+      .resultbox{
+        pointer-events:auto; background:rgba(7,7,18,.92); border:2px solid var(--gold);
+        padding:18px; max-width:440px; width:100%;
+      }
+      .resultbox h2{ font-family:"Press Start 2P", monospace; font-size:17px; margin:0 0 10px; color:var(--gold); }
+      .earn{ display:flex; justify-content:space-between; font-size:21px; padding:2px 0; }
+      .earn.tot{ border-top:2px solid var(--line); margin-top:6px; padding-top:8px; color:var(--gold); }
+      .rbtns{ display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+      .rbtns button{
+        flex:1 1 auto; font-family:"Press Start 2P", monospace; font-size:11px; cursor:pointer;
+        padding:12px 8px; border:0; background:var(--cyan); color:#06222a; box-shadow:0 4px 0 #0e7d94;
+      }
+      .rbtns button.alt{ background:#1d1d33; color:var(--ink); box-shadow:0 4px 0 #000; border:2px solid var(--line); }
+      .rbtns button:active{ transform:translateY(3px); box-shadow:0 1px 0 #000; }
+
+      .stagebar{ display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center; }
+      .stagebar .sp{ flex:1; }
+      .sbtn{
+        font-family:"Press Start 2P", monospace; font-size:10px; cursor:pointer;
+        background:#1d1d33; color:var(--ink); border:2px solid var(--line); padding:9px 10px;
+      }
+
+      /* ---------- touch controls ---------- */
+      .touch{ display:none; margin-top:12px; justify-content:space-between; gap:10px; }
+      .touch .cluster{ display:flex; gap:8px; }
+      .tbtn{
+        width:58px; height:58px; border-radius:50%; border:2px solid var(--line);
+        background:#1d1d33; color:var(--ink); font-family:"Press Start 2P", monospace; font-size:12px;
+        touch-action:none; user-select:none; -webkit-user-select:none;
+      }
+      .tbtn:active{ background:var(--gold); color:#231a00; }
+      @media (pointer:coarse){ .touch{ display:flex; } }
+      @media (max-width:640px){ .touch{ display:flex; } .tbtn{ width:52px; height:52px; } }
+
+      /* ---------- help + collection ---------- */
+      .help{ display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px; }
+      @media (max-width:640px){ .help{ grid-template-columns:1fr; } }
+      .helpbox{ background:var(--panel); border:2px solid var(--line); padding:12px 14px; }
+      .helpbox h3{ font-family:"Press Start 2P", monospace; font-size:11px; margin:0 0 8px; color:var(--cyan); }
+      .helpbox p{ margin:3px 0; font-size:19px; color:var(--dim); }
+      .helpbox b{ color:var(--ink); font-weight:normal; background:#26263e; padding:0 6px; border:1px solid var(--line); }
+
+      .collection{ display:flex; gap:12px; flex-wrap:wrap; }
+      .nft{
+        background:var(--panel2); border:2px solid var(--line); padding:10px; text-align:center; width:132px;
+      }
+      .nft canvas{ width:72px; height:86px; image-rendering:pixelated; }
+      .nft .nm{ font-family:"Press Start 2P", monospace; font-size:10px; margin:6px 0 2px; }
+      .nft .id{ color:var(--dim); font-size:16px; }
+      .nft .rr{ font-family:"Press Start 2P", monospace; font-size:8px; padding:3px 4px; display:inline-block; margin-top:4px; color:#0a0a14; }
+      .empty{ color:var(--dim); font-size:20px; }
+      footer{ margin-top:30px; color:var(--dim); font-size:17px; text-align:center; }
+
+      /* ---------- Pi shop ---------- */
+      .pibar{
+        display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between;
+        background:var(--panel); border:2px solid var(--line); padding:10px 12px; box-shadow:0 4px 0 #000;
+      }
+      .pibadge{ font-family:"Press Start 2P", monospace; font-size:8px; padding:4px 6px; color:#0a0a14; background:var(--gold); }
+      .pibadge.live{ background:var(--green); }
+      .pibtn{
+        font-family:"Press Start 2P", monospace; font-size:11px; cursor:pointer;
+        background:#7c3aed; color:#fff; border:0; padding:10px 12px; box-shadow:0 4px 0 #4c1d95; text-transform:uppercase;
+      }
+      .pibtn:active{ transform:translateY(3px); box-shadow:0 1px 0 #4c1d95; }
+      .pibtn:disabled{ opacity:.45; cursor:not-allowed; }
+      .pibtn.alt{ background:#1d1d33; color:var(--ink); box-shadow:0 4px 0 #000; border:2px solid var(--line); }
+      .shopgrid{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:12px; }
+      @media (max-width:820px){ .shopgrid{ grid-template-columns:repeat(2,1fr); } }
+      .shopitem{ background:var(--panel2); border:2px solid var(--line); padding:12px 10px; text-align:center; box-shadow:0 4px 0 #000; }
+      .shopitem canvas{ width:96px; height:114px; image-rendering:pixelated; }
+      .shopitem .nm{ font-family:"Press Start 2P", monospace; font-size:11px; margin:8px 0 2px; line-height:1.5; }
+      .shopitem .for{ color:var(--dim); font-size:16px; margin:0 0 6px; }
+      .shopitem .price{ color:#c9a0ff; font-size:22px; margin:0 0 8px; }
+      .shopnote{ background:var(--panel); border:2px solid var(--line); padding:10px 12px; margin-top:12px; font-size:18px; color:var(--dim); }
+      .shopnote b{ color:var(--ink); font-weight:normal; }
+      #shopMsg{ min-height:24px; color:var(--gold); font-size:19px; margin-top:8px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+
+      <!-- Demo wallet bar -->
+      <div class="walletbar">
+        <div class="left">
+          <span class="coin" aria-hidden="true"></span>
+          <span class="px" style="font-size:11px;">DEMO&nbsp;WALLET</span>
+          <span id="walletState" class="tiny">Not connected — tokens are in-game only, no real chain.</span>
+        </div>
+        <div class="left">
+          <span id="balBox" class="bal hidden">Balance: <span id="balAmt">0</span> PXL</span>
+          <button id="faucetBtn" class="wbtn ghost hidden" type="button">Testnet faucet +1000</button>
+          <button id="connectBtn" class="wbtn" type="button">Connect wallet</button>
+        </div>
+      </div>
+
+      <!-- ============ SELECT SCREEN ============ -->
+      <section id="selectScreen">
+        <h1 class="title">RETRO <span class="r">PIXEL</span> <span class="c">FIGHTER</span></h1>
+        <p class="tagline">Two fighters. Three rounds. One champion. Punch, kick, block — and throw fire.</p>
+
+        <p class="secttl">Choose your fighter</p>
+        <div class="cards" id="cards"></div>
+
+        <div class="opts">
+          <div class="optbox">
+            <span class="lab">MODE</span>
+            <div class="seg" id="modeSeg">
+              <button type="button" data-v="cpu" class="on">VS CPU</button>
+              <button type="button" data-v="2p">2 PLAYERS</button>
+            </div>
+          </div>
+          <div class="optbox" id="diffBox">
+            <span class="lab">CPU DIFFICULTY</span>
+            <div class="seg" id="diffSeg">
+              <button type="button" data-v="0">ROOKIE</button>
+              <button type="button" data-v="1" class="on">ARCADE</button>
+              <button type="button" data-v="2">CHAMPION</button>
+            </div>
+          </div>
+          <div class="optbox">
+            <span class="lab">WAGER (PXL)</span>
+            <div class="seg" id="wagerSeg">
+              <button type="button" data-v="0" class="on">NONE</button>
+              <button type="button" data-v="25">25</button>
+              <button type="button" data-v="50">50</button>
+              <button type="button" data-v="100">100</button>
+            </div>
+          </div>
+        </div>
+
+        <button id="fightBtn" class="bigfight" type="button">▶ Start Fight</button>
+        <p class="tiny" style="text-align:center; margin-top:10px;">Win a match to earn PXL. Wagers pay double on a win — and are gone on a loss. Connect the demo wallet first if you want to wager.</p>
+
+      </section>
+
+      <!-- ============ STAGE ============ -->
+      <section id="stageScreen" class="hidden">
+        <div class="hud">
+          <div>
+            <div class="pname" id="name1">P1</div>
+            <div class="hpwrap" id="hpw1"><div class="ghost" id="ghost1"></div><div class="hp" id="hp1"></div></div>
+            <div class="pips" id="pips1"></div>
+            <div class="combo" id="combo1"></div>
+          </div>
+          <div class="timer" id="timer">60</div>
+          <div>
+            <div class="pname r" id="name2">P2</div>
+            <div class="hpwrap flip" id="hpw2"><div class="ghost" id="ghost2"></div><div class="hp" id="hp2"></div></div>
+            <div class="pips r" id="pips2"></div>
+            <div class="combo r" id="combo2"></div>
+          </div>
+        </div>
+
+        <div class="stagebox">
+          <canvas id="game" width="960" height="540"></canvas>
+          <div class="scan"></div>
+          <div class="banner" id="banner"><div class="big" id="bannerBig"></div><div class="sub" id="bannerSub"></div></div>
+          <div class="banner hidden" id="resultBanner"></div>
+        </div>
+
+        <div class="stagebar">
+          <button class="sbtn" id="pauseBtn" type="button">❚❚ Pause</button>
+          <button class="sbtn" id="soundBtn" type="button">Sound: On</button>
+          <span class="sp"></span>
+          <span class="tiny" id="stakeInfo"></span>
+          <button class="sbtn" id="quitBtn" type="button">Quit to select</button>
+        </div>
+
+        <div class="touch" id="touch">
+          <div class="cluster">
+            <button class="tbtn" data-k="left" type="button">◀</button>
+            <button class="tbtn" data-k="right" type="button">▶</button>
+            <button class="tbtn" data-k="jump" type="button">▲</button>
+            <button class="tbtn" data-k="block" type="button">▼</button>
+          </div>
+          <div class="cluster">
+            <button class="tbtn" data-k="special" type="button">✦</button>
+            <button class="tbtn" data-k="kick" type="button">K</button>
+            <button class="tbtn" data-k="punch" type="button">P</button>
+          </div>
+        </div>
+
+        <div class="help">
+          <div class="helpbox">
+            <h3>PLAYER 1</h3>
+            <p><b>A</b> <b>D</b> move &nbsp; <b>W</b> jump &nbsp; <b>S</b> hold to block</p>
+            <p><b>F</b> punch &nbsp; <b>G</b> kick &nbsp; <b>H</b> fireball</p>
+          </div>
+          <div class="helpbox">
+            <h3>PLAYER 2 (OR CPU)</h3>
+            <p><b>←</b> <b>→</b> move &nbsp; <b>↑</b> jump &nbsp; <b>↓</b> hold to block</p>
+            <p><b>,</b> punch &nbsp; <b>.</b> kick &nbsp; <b>/</b> fireball</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ COLLECTION ============ -->
+      <section id="collectionSec">
+        <p class="secttl">Your victory cards</p>
+        <div class="collection" id="collection">
+          <p class="empty" id="collectionEmpty">No cards yet — win a match, then mint your victory card here. It stays in this tab only.</p>
+        </div>
+      </section>
+
+      <!-- ============ PI SHOP (real Pi — cosmetics & packs only) ============ -->
+      <section id="shopSec">
+        <p class="secttl">Pi Shop — skins &amp; card packs</p>
+        <div class="pibar">
+          <div class="left" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span class="px" style="font-size:11px;">PI&nbsp;ACCOUNT</span>
+            <span class="pibadge" id="piModeBadge">SANDBOX · TEST-PI</span>
+            <span id="piUser" class="tiny">Not signed in — open this game in Pi Browser to use real Pi.</span>
+          </div>
+          <button id="piSignInBtn" class="pibtn" type="button">Sign in with Pi</button>
+        </div>
+        <div class="shopgrid" id="shopGrid"></div>
+        <p id="shopMsg" role="status"></p>
+        <div class="shopnote" id="piBackendNote"></div>
+        <div class="shopnote">
+          <b>Real Pi is only for shop items</b> — fighter skins and card packs. The PXL wagers in the
+          match setup are a <b>demo with in-game tokens only</b> and never touch real Pi or any real wallet.
+          Owned items live in this tab for this session.
+        </div>
+      </section>
+
+      <footer>Built for the arcade. Every fighter, token and card on this page is original and in-game only.</footer>
+    </div>
+
+    <script>
+    "use strict";
+    /* ================================================================
+       RETRO PIXEL FIGHTER — original canvas fighting game.
+       Simulated web3 layer: demo wallet + in-game PXL + mintable
+       victory cards. Everything lives in memory for this session.
+       ================================================================ */
+
+    /* ---------------- Sprites (16 x 19 grids, palette-swapped) -------- */
+    var HEAD = [
+      "................",
+      ".....hhhhhh.....",
+      "....hhhhhhhh....",
+      "....ssssssss....",
+      "....skssssks....",
+      "....ssssssss....",
+      ".....ssssss....."
+    ];
+    var HEAD_HIT = [
+      "................",
+      "......hhhhhh....",
+      ".....hhhhhhhh...",
+      ".....ssssssss...",
+      ".....skssssks...",
+      ".....ssssssss...",
+      "......ssssss...."
+    ];
+    var TORSO = [
+      "..gggggggggggg..",
+      ".gggggggggggggg.",
+      ".gggggggggggggg.",
+      ".wwwgbbbbbbgwww.",
+      ".www.gggggg.www.",
+      "....gggggggg...."
+    ];
+    var TORSO_PUNCH = [
+      "..gggggggggggg..",
+      "..gggggggggggwww",
+      ".gggggggggggggg.",
+      ".wwwgbbbbbbgwww.",
+      ".www.gggggg.www.",
+      "....gggggggg...."
+    ];
+    var TORSO_CAST = [
+      "..gggggggggggg..",
+      ".gggggggggggwwww",
+      ".gggggggggggwwww",
+      ".wwwgbbbbbbg....",
+      ".www.gggggg.....",
+      "....gggggggg...."
+    ];
+    var TORSO_BLOCK = [
+      "..gggggggggggg..",
+      ".gggggggggggggg.",
+      ".ggggwwwwwwgggg.",
+      ".wwwgbbbbbbgwww.",
+      ".www.gggggg.www.",
+      "....gggggggg...."
+    ];
+    var TORSO_UP = [
+      "..gggggggggggg..",
+      "wggggggggggggggw",
+      ".gggggggggggggg.",
+      ".wwwgbbbbbbgwww.",
+      ".www.gggggg.www.",
+      "....gggggggg...."
+    ];
+    var LEGS_IDLE = [
+      "....pppppppp....",
+      "....ppp..ppp....",
+      "....pp....pp....",
+      "....pp....pp....",
+      "....pp....pp....",
+      "...fff....fff..."
+    ];
+    var LEGS_WALK_A = [
+      "....pppppppp....",
+      "...ppp...ppp....",
+      "....pp....pp....",
+      "....pp....pp....",
+      "...pp......pp...",
+      "..fff.......fff."
+    ];
+    var LEGS_WALK_B = [
+      "....pppppppp....",
+      ".....pppppp.....",
+      "......pppp......",
+      ".....pp..pp.....",
+      ".....pp...pp....",
+      "....fff...fff..."
+    ];
+    var LEGS_KICK = [
+      "....pppppppp....",
+      "....ppp..ppppwww",
+      "....pp..........",
+      "....pp..........",
+      "....pp..........",
+      "...fff.........."
+    ];
+    var LEGS_JUMP = [
+      "....pppppppp....",
+      "...pppppppppp...",
+      "...pp......pp...",
+      "...pp......pp...",
+      "..fff......fff..",
+      "................"
+    ];
+    var CROUCH_MAP = [
+      "................",
+      "................",
+      "................",
+      ".....hhhhhh.....",
+      "....hhhhhhhh....",
+      "....ssssssss....",
+      "....skssssks....",
+      "....ssssssss....",
+      ".....ssssss.....",
+      "..gggggggggggg..",
+      ".gggggggggggggg.",
+      ".wwwgbbbbbbgwww.",
+      ".www.gggggg.www.",
+      "....gggggggg....",
+      "....pppppppp....",
+      "...pppppppppp...",
+      "..ppp......ppp..",
+      "..ff........ff..",
+      "................"
+    ];
+    var KO_MAP = [
+      "........................",
+      ".....hh.................",
+      "...hhhhhh...............",
+      "..hhhhssss..............",
+      ".ggggggggggggpppppppp...",
+      ".ggggggggggggppppppppff.",
+      "..bb....s.....pp........",
+      "........................"
+    ];
+    function pose(torso, legs){ return HEAD.concat(torso, legs); }
+    var POSES = {
+      idle:  pose(TORSO, LEGS_IDLE),
+      walkA: pose(TORSO, LEGS_WALK_A),
+      walkB: pose(TORSO, LEGS_WALK_B),
+      punch: pose(TORSO_PUNCH, LEGS_IDLE),
+      kick:  pose(TORSO, LEGS_KICK),
+      cast:  pose(TORSO_CAST, LEGS_IDLE),
+      block: pose(TORSO_BLOCK, LEGS_IDLE),
+      jump:  pose(TORSO_UP, LEGS_JUMP),
+      hit:   HEAD_HIT.concat(TORSO, LEGS_IDLE),
+      win:   pose(TORSO_UP, LEGS_IDLE)
+    };
+
+    /* ---------------- Roster ---------------- */
+    var ROSTER = [
+      { id:"blaze", name:"BLAZE", style:"Ember Karate · Balanced", rarity:"RARE", rcol:"#2ee6ff",
+        pal:{ s:"#f0b285", k:"#1c1420", h:"#33231a", g:"#d92b2b", d:"#8f1414", p:"#f4efe6", b:"#ffd23e", w:"#ffffff", f:"#402a1e" },
+        spd:250, pow:1.0, hp:100, kickBonus:0, fire:"#ff7a2e" },
+      { id:"volt", name:"VOLT", style:"Storm Ninjutsu · Fast", rarity:"EPIC", rcol:"#ff5d8f",
+        pal:{ s:"#e8a87c", k:"#0d0d18", h:"#274bdb", g:"#274bdb", d:"#162a7a", p:"#16213e", b:"#2ee6ff", w:"#2ee6ff", f:"#10131f" },
+        spd:315, pow:0.8, hp:92, kickBonus:0, fire:"#2ee6ff" },
+      { id:"bruno", name:"BRUNO", style:"Dockyard Brawling · Heavy", rarity:"COMMON", rcol:"#9a97ad",
+        pal:{ s:"#c97b4a", k:"#171009", h:"#14100c", g:"#3f3a36", d:"#26221e", p:"#5b4632", b:"#c9973f", w:"#d9d2c4", f:"#241a12" },
+        spd:198, pow:1.35, hp:120, kickBonus:0, fire:"#ffb02e" },
+      { id:"nova", name:"NOVA", style:"Starlight Kickboxing · Reach", rarity:"LEGENDARY", rcol:"#ffd23e",
+        pal:{ s:"#8a5a33", k:"#0d0a14", h:"#101014", g:"#7c3aed", d:"#4c1d95", p:"#191926", b:"#ff5d8f", w:"#ff5d8f", f:"#14141f" },
+        spd:278, pow:0.95, hp:96, kickBonus:3, fire:"#ff5d8f" }
+    ];
+
+    function drawSprite(ctx, map, pal, unit){
+      for (var r=0; r<map.length; r++){
+        var row = map[r];
+        for (var c=0; c<row.length; c++){
+          var ch = row[c];
+          if (ch === ".") continue;
+          ctx.fillStyle = pal[ch] || "#f0f";
+          ctx.fillRect(c*unit, r*unit, unit, unit);
+        }
+      }
+    }
+
+    /* ---------------- Wallet (simulated) ---------------- */
+    var wallet = { connected:false, address:"", balance:0 };
+    var connectBtn = document.getElementById("connectBtn");
+    var faucetBtn  = document.getElementById("faucetBtn");
+    var balBox     = document.getElementById("balBox");
+    var balAmt     = document.getElementById("balAmt");
+    var walletState= document.getElementById("walletState");
+    function hex(n){ var s=""; for (var i=0;i<n;i++) s += "0123456789abcdef"[Math.floor(Math.random()*16)]; return s; }
+    function renderWallet(){
+      balAmt.textContent = wallet.balance;
+      if (wallet.connected){
+        walletState.innerHTML = 'Connected: <span class="addr">' + wallet.address + '</span> <span class="tiny">(demo wallet — in-game only)</span>';
+        connectBtn.textContent = "Disconnect";
+        balBox.classList.remove("hidden");
+        faucetBtn.classList.remove("hidden");
+      } else {
+        walletState.textContent = "Not connected — tokens are in-game only, no real chain.";
+        connectBtn.textContent = "Connect wallet";
+        balBox.classList.add("hidden");
+        faucetBtn.classList.add("hidden");
+      }
+    }
+    connectBtn.addEventListener("click", function(){
+      if (wallet.connected){ wallet.connected = false; wallet.address = ""; }
+      else {
+        wallet.connected = true;
+        wallet.address = "0x" + hex(4) + "…" + hex(4);
+        if (wallet.balance === 0) wallet.balance = 1000;
+        sfx("coin");
+      }
+      renderWallet();
+    });
+    faucetBtn.addEventListener("click", function(){
+      wallet.balance += 1000; renderWallet(); sfx("coin");
+    });
+    renderWallet();
+
+    /* ---------------- Character select ---------------- */
+    var selected = 0, mode = "cpu", difficulty = 1, wager = 0;
+    var cardsEl = document.getElementById("cards");
+    ROSTER.forEach(function(ch, i){
+      var d = document.createElement("div");
+      d.className = "card" + (i===selected ? " sel" : "");
+      d.setAttribute("role","button"); d.setAttribute("tabindex","0");
+      d.innerHTML =
+        '<span class="rarity" style="background:' + ch.rcol + '">' + ch.rarity + '</span>' +
+        '<canvas width="128" height="152"></canvas>' +
+        '<div class="nm">' + ch.name + '</div>' +
+        '<p class="style">' + ch.style + '</p>' +
+        statRow("HP", ch.hp/120*100, "") +
+        statRow("POW", ch.pow/1.35*100, "pw") +
+        statRow("SPD", ch.spd/315*100, "sp");
+      function statRow(lab, pct, cls){
+        return '<div class="stat"><span class="lab">' + lab + '</span><span class="bar"><i class="' + cls + '" style="width:' + Math.round(pct) + '%"></i></span></div>';
+      }
+      var cv = d.querySelector("canvas");
+      drawSprite(cv.getContext("2d"), POSES.idle, ch.pal, 8);
+      function pick(){ selected = i; Array.prototype.forEach.call(cardsEl.children, function(c, j){ c.classList.toggle("sel", j===selected); }); sfx("select"); }
+      d.addEventListener("click", pick);
+      d.addEventListener("keydown", function(e){ if (e.key === "Enter" || e.key === " "){ e.preventDefault(); pick(); } });
+      cardsEl.appendChild(d);
+    });
+    function segWire(id, fn){
+      var seg = document.getElementById(id);
+      seg.addEventListener("click", function(e){
+        if (e.target.tagName !== "BUTTON") return;
+        Array.prototype.forEach.call(seg.children, function(b){ b.classList.toggle("on", b===e.target); });
+        fn(e.target.getAttribute("data-v")); sfx("select");
+      });
+    }
+    segWire("modeSeg", function(v){ mode = v; document.getElementById("diffBox").style.opacity = (v==="cpu" ? "1" : ".35"); });
+    segWire("diffSeg", function(v){ difficulty = parseInt(v,10); });
+    segWire("wagerSeg", function(v){ wager = parseInt(v,10); });
+
+    /* ---------------- Audio (WebAudio bleeps) ---------------- */
+    var AC = null, soundOn = true;
+    function ac(){
+      if (!AC){ try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ AC = null; } }
+      if (AC && AC.state === "suspended") AC.resume();
+      return AC;
+    }
+    function tone(f0, f1, dur, type, vol, delay){
+      if (!soundOn) return;
+      var a = ac(); if (!a) return;
+      var t = a.currentTime + (delay||0);
+      var o = a.createOscillator(), g = a.createGain();
+      o.type = type || "square";
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(Math.max(30,f1), t + dur);
+      g.gain.setValueAtTime(vol || .12, t);
+      g.gain.exponentialRampToValueAtTime(.001, t + dur);
+      o.connect(g); g.connect(a.destination);
+      o.start(t); o.stop(t + dur + .02);
+    }
+    var noiseBuf = null;
+    function noiseBurst(dur, vol, fFrom, fTo, type, delay){
+      if (!soundOn) return;
+      var a = ac(); if (!a) return;
+      if (!noiseBuf){
+        noiseBuf = a.createBuffer(1, a.sampleRate * .5, a.sampleRate);
+        var ch = noiseBuf.getChannelData(0);
+        for (var i=0;i<ch.length;i++) ch[i] = Math.random()*2 - 1;
+      }
+      var t = a.currentTime + (delay||0);
+      var src = a.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+      var flt = a.createBiquadFilter(); flt.type = type || "bandpass"; flt.Q.value = 1.1;
+      flt.frequency.setValueAtTime(fFrom, t);
+      flt.frequency.exponentialRampToValueAtTime(Math.max(40,fTo), t + dur);
+      var g = a.createGain();
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(.001, t + dur);
+      src.connect(flt); flt.connect(g); g.connect(a.destination);
+      src.start(t); src.stop(t + dur + .02);
+    }
+    function sfx(name){
+      if (!soundOn) return;
+      switch(name){
+        case "punch":  tone(300, 120, .07, "square", .08); break;
+        case "kick":   tone(220, 70, .1, "square", .1); break;
+        case "whooshP": noiseBurst(.1, .05, 500, 1700, "bandpass"); break;
+        case "whooshK": noiseBurst(.16, .07, 300, 1200, "bandpass"); break;
+        case "hitP":   tone(170, 50, .12, "sawtooth", .15); noiseBurst(.09, .2, 900, 150, "lowpass"); tone(150, 45, .14, "sine", .22); break;
+        case "hitK":   tone(140, 40, .18, "sawtooth", .17); noiseBurst(.16, .26, 700, 90, "lowpass"); tone(110, 32, .24, "sine", .3); break;
+        case "hit":    tone(160, 50, .12, "sawtooth", .14); noiseBurst(.1, .16, 800, 120, "lowpass"); break;
+        case "block":  tone(500, 300, .06, "square", .07); noiseBurst(.05, .08, 2400, 1800, "highpass"); break;
+        case "fire":   tone(200, 900, .22, "sawtooth", .08); break;
+        case "jump":   tone(240, 520, .12, "square", .05); break;
+        case "ko":     tone(400, 40, .7, "sawtooth", .16); tone(200, 30, .8, "square", .1, .05); break;
+        case "bell":   tone(880, 880, .18, "sine", .14); tone(880, 880, .3, "sine", .12, .22); break;
+        case "coin":   tone(990, 990, .07, "square", .09); tone(1320, 1320, .16, "square", .09, .07); break;
+        case "select": tone(660, 660, .05, "square", .06); break;
+      }
+    }
+    document.getElementById("soundBtn").addEventListener("click", function(){
+      soundOn = !soundOn;
+      this.textContent = "Sound: " + (soundOn ? "On" : "Off");
+      if (soundOn) sfx("select");
+    });
+
+    /* ---------------- Stage background (cached) ---------------- */
+    var W = 960, H = 540, FLOOR = 468;
+    var bgCanvas = document.createElement("canvas"); bgCanvas.width = W; bgCanvas.height = H;
+    (function paintBG(){
+      var b = bgCanvas.getContext("2d");
+      var bands = ["#0d1030","#141040","#1d1450","#2a1858","#3a1c5e","#4d2163"];
+      var bh = Math.ceil(FLOOR/ bands.length);
+      bands.forEach(function(col, i){ b.fillStyle = col; b.fillRect(0, i*bh, W, bh+1); });
+      /* moon */
+      b.fillStyle = "#f5eeda"; b.fillRect(786, 52, 54, 54);
+      b.fillStyle = "#d9cfae"; b.fillRect(798, 64, 10, 10); b.fillRect(816, 84, 8, 8);
+      b.fillStyle = "#2a1858"; b.fillRect(770, 44, 20, 20);
+      /* far skyline */
+      b.fillStyle = "#120e2e";
+      var far = [[0,300,70],[60,260,60],[110,320,80],[180,240,55],[230,300,90],[310,270,60],[360,330,70],[420,250,65],[480,310,80],[550,265,55],[600,325,75],[665,245,60],[720,305,85],[795,270,55],[845,320,70],[905,285,60]];
+      far.forEach(function(r){ b.fillRect(r[0], r[1], r[2], FLOOR - r[1]); });
+      /* near skyline */
+      b.fillStyle = "#0a0820";
+      var near = [[0,350,110],[130,380,90],[250,340,120],[400,390,95],[520,350,110],[660,385,90],[780,345,120],[920,380,60]];
+      near.forEach(function(r){ b.fillRect(r[0], r[1], r[2], FLOOR - r[1]); });
+      /* windows */
+      b.fillStyle = "#ffd23e";
+      var seed = 7;
+      function rnd(){ seed = (seed*16807) % 2147483647; return seed / 2147483647; }
+      for (var i=0;i<170;i++){
+        var x = Math.floor(rnd()*W/6)*6, y = 250 + Math.floor(rnd()*200/6)*6;
+        if (rnd() > .45) b.fillRect(x, y, 4, 5);
+      }
+      /* neon signs */
+      b.fillStyle = "#ff5d8f"; b.fillRect(96, 372, 10, 44);
+      b.fillStyle = "#2ee6ff"; b.fillRect(838, 366, 10, 52);
+      b.fillStyle = "#ffd23e"; b.fillRect(452, 402, 34, 8);
+      /* ground */
+      b.fillStyle = "#1c1430"; b.fillRect(0, FLOOR, W, H-FLOOR);
+      b.fillStyle = "#2b1e49"; b.fillRect(0, FLOOR, W, 6);
+      b.fillStyle = "#120c22";
+      for (var gx=0; gx<W; gx+=48) b.fillRect(gx, FLOOR+8, 3, H-FLOOR);
+      b.fillRect(0, FLOOR+34, W, 3); b.fillRect(0, FLOOR+56, W, 3);
+      /* ring mat */
+      b.fillStyle = "rgba(46,230,255,.10)"; b.fillRect(70, FLOOR+10, W-140, 46);
+      b.strokeStyle = "rgba(46,230,255,.35)"; b.lineWidth = 2; b.strokeRect(70, FLOOR+10, W-140, 46);
+    })();
+
+    /* ---------------- Game state ---------------- */
+    var cv = document.getElementById("game");
+    var ctx = cv.getContext("2d");
+    var G = null; /* match state */
+    var keys = {};
+    var touchState = {};
+    var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    var ATTACKS = {
+      punch: { dur:.32, from:.07, to:.19, range:86,  dmg:6,  stun:.30, push:200, lunge:170, hitstop:.045, launch:0,   kind:"punch" },
+      kick:  { dur:.50, from:.15, to:.33, range:106, dmg:10, stun:.44, push:330, lunge:120, hitstop:.09,  launch:230, kind:"kick" },
+      cast:  { dur:.50, from:.22, to:.24, range:0,   dmg:8,  stun:.36, push:230, lunge:0,   hitstop:.06,  launch:130, kind:"cast" }
+    };
+
+    function makeFighter(charDef, x, facing, human){
+      return {
+        def: charDef, pal: effPal(charDef), x:x, y:FLOOR, vx:0, vy:0, facing:facing, human:human,
+        hp: charDef.hp, maxHp: charDef.hp,
+        state:"idle", t:0, attack:null, hasHit:false, castDone:false, swung:false,
+        fireCd:0, wins:0, combo:0, comboT:0, bestCombo:0,
+        walkPhase:0, aiT:0, aiPlan:null, hurtFlash:0, stunDur:.3, hitDir:1
+      };
+    }
+
+    function startMatch(){
+      if (wager > 0){
+        if (!wallet.connected){ flashSelect("Connect the demo wallet to place a wager — or set the wager to NONE."); return; }
+        if (wallet.balance < wager){ flashSelect("Not enough PXL for that wager — lower it or hit the faucet."); return; }
+        wallet.balance -= wager; renderWallet();
+      }
+      var p1def = ROSTER[selected];
+      var p2def;
+      if (mode === "2p"){ p2def = ROSTER[(selected + 1) % ROSTER.length]; }
+      else { do { p2def = ROSTER[Math.floor(Math.random()*ROSTER.length)]; } while (p2def === p1def); }
+      G = {
+        p1: makeFighter(p1def, 300, 1, true),
+        p2: makeFighter(p2def, 660, -1, mode === "2p"),
+        round: 1, phase: "intro", phaseT: 0, timer: 60,
+        projectiles: [], particles: [], flashes: [], shake: 0, over:false, winner:null,
+        slowmo: 1, timeScale: 1, slowT: 0, hitstop: 0, wagerPaid: false
+      };
+      document.getElementById("selectScreen").classList.add("hidden");
+      document.getElementById("stageScreen").classList.remove("hidden");
+      document.getElementById("resultBanner").classList.add("hidden");
+      document.getElementById("name1").textContent = "P1 · " + p1def.name;
+      document.getElementById("name2").textContent = (mode === "2p" ? "P2 · " : "CPU · ") + p2def.name;
+      document.getElementById("stakeInfo").textContent = wager > 0 ? ("Wager: " + wager + " PXL — win pays " + (wager*2)) : "";
+      syncHUD(true);
+      showBanner("ROUND 1", "FIGHT!");
+      sfx("bell");
+      lastTime = performance.now();
+      requestAnimationFrame(loop);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    var hintEl = document.querySelector("#selectScreen .tiny");
+    var hintOriginal = hintEl.textContent;
+    function flashSelect(msg){
+      hintEl.textContent = msg; hintEl.style.color = "#ff5d8f";
+      setTimeout(function(){ hintEl.style.color = ""; hintEl.textContent = hintOriginal; }, 2800);
+    }
+
+    function resetRound(){
+      [G.p1, G.p2].forEach(function(f, i){
+        f.x = i === 0 ? 300 : 660; f.y = FLOOR; f.vx = 0; f.vy = 0;
+        f.hp = f.maxHp; f.state = "idle"; f.t = 0; f.attack = null;
+        f.combo = 0; f.comboT = 0; f.fireCd = 0; f.hurtFlash = 0;
+        f.facing = i === 0 ? 1 : -1;
+      });
+      G.projectiles.length = 0; G.particles.length = 0; G.flashes.length = 0;
+      G.hitstop = 0; G.timeScale = 1; G.slowT = 0;
+      G.timer = 60; G.phase = "intro"; G.phaseT = 0;
+      syncHUD(true);
+      showBanner("ROUND " + G.round, "FIGHT!");
+      sfx("bell");
+    }
+
+    function endRound(winnerF, loserF, byKO){
+      G.phase = "roundEnd"; G.phaseT = 0;
+      if (winnerF){ winnerF.wins++; }
+      if (loserF && byKO){ loserF.state = "ko"; loserF.t = 0; sfx("ko"); }
+      if (winnerF && byKO){ winnerF.state = "win"; winnerF.t = 0; }
+      if (byKO && !reducedMotion){ G.timeScale = .3; G.slowT = .85; }
+      G.shake = reducedMotion ? 0 : (byKO ? 14 : 6);
+      showBanner(byKO ? "K.O.!" : "TIME!", winnerF ? (winnerF.def.name + " TAKES THE ROUND") : "DRAW");
+      document.getElementById("bannerBig").classList.toggle("ko", !!byKO);
+      syncHUD(false);
+    }
+
+    function endMatch(){
+      G.phase = "matchEnd"; G.over = true;
+      var w = G.p1.wins > G.p2.wins ? G.p1 : G.p2;
+      G.winner = w;
+      var p1Won = (w === G.p1);
+      /* earnings: only the human P1 earns in CPU mode; in 2P, P1 side earns */
+      var lines = [], total = 0;
+      if (p1Won){
+        var base = 150; lines.push(["Match victory", base]); total += base;
+        if (G.p1.bestCombo >= 3){ var cb = 25; lines.push(["Combo bonus (" + G.p1.bestCombo + " hits)", cb]); total += cb; }
+        if (G.p1.hp >= G.p1.maxHp * .999){ var pf = 75; lines.push(["Flawless victory", pf]); total += pf; }
+        if (wager > 0){ lines.push(["Wager returned", wager]); lines.push(["Wager winnings", wager]); total += wager * 2; }
+      } else if (wager > 0){
+        lines.push(["Wager lost", 0]);
+      }
+      if (total > 0 && wallet.connected){ wallet.balance += total; renderWallet(); }
+      var rb = document.getElementById("resultBanner");
+      var earnHtml = lines.map(function(l){
+        return '<div class="earn"><span>' + l[0] + '</span><span>+' + l[1] + ' PXL</span></div>';
+      }).join("");
+      if (!wallet.connected && total > 0){
+        earnHtml += '<p class="tiny" style="margin-top:8px;">Connect the demo wallet before the match to bank PXL earnings.</p>';
+      }
+      rb.innerHTML =
+        '<div class="resultbox">' +
+          '<h2>' + (p1Won ? "🏆 " + w.def.name + " WINS!" : w.def.name + " WINS") + '</h2>' +
+          '<p style="margin:0 0 8px; font-size:20px; color:var(--dim);">' +
+            (mode === "cpu" ? (p1Won ? "The crowd goes wild. Champion of the pixel pit!" : "The CPU takes it. Run it back?") : (p1Won ? "Player 1 takes the match!" : "Player 2 takes the match!")) +
+          '</p>' +
+          (earnHtml || '<p class="tiny">No PXL earned this time.</p>') +
+          (total > 0 ? '<div class="earn tot"><span>TOTAL</span><span>+' + total + ' PXL</span></div>' : '') +
+          '<div class="rbtns">' +
+            '<button type="button" id="rematchBtn">Rematch</button>' +
+            (p1Won ? '<button type="button" id="mintBtn" class="alt">Mint victory card</button>' : '') +
+            '<button type="button" id="changeBtn" class="alt">Change fighter</button>' +
+          '</div>' +
+        '</div>';
+      rb.classList.remove("hidden");
+      hideBanner();
+      document.getElementById("rematchBtn").addEventListener("click", function(){ sfx("select"); startMatchFresh(); });
+      document.getElementById("changeBtn").addEventListener("click", quitToSelect);
+      var mintBtn = document.getElementById("mintBtn");
+      if (mintBtn) mintBtn.addEventListener("click", function(){ mintCard(w.def); mintBtn.disabled = true; mintBtn.textContent = "Minted ✓"; });
+    }
+    function startMatchFresh(){
+      /* same fighters, fresh wins, wager re-applies if set */
+      var keep1 = G.p1.def, keep2 = G.p2.def, human2 = G.p2.human;
+      document.getElementById("resultBanner").classList.add("hidden");
+      if (wager > 0){
+        if (!wallet.connected || wallet.balance < wager){ wager = 0; document.getElementById("stakeInfo").textContent = ""; }
+        else { wallet.balance -= wager; renderWallet(); }
+      }
+      G = {
+        p1: makeFighter(keep1, 300, 1, true),
+        p2: makeFighter(keep2, 660, -1, human2),
+        round: 1, phase: "intro", phaseT: 0, timer: 60,
+        projectiles: [], particles: [], flashes: [], shake: 0, over:false, winner:null, slowmo: 1,
+        timeScale: 1, slowT: 0, hitstop: 0
+      };
+      syncHUD(true);
+      showBanner("ROUND 1", "FIGHT!");
+      sfx("bell");
+    }
+    function quitToSelect(){
+      G = null;
+      document.getElementById("stageScreen").classList.add("hidden");
+      document.getElementById("selectScreen").classList.remove("hidden");
+      ctx.clearRect(0,0,W,H);
+    }
+    document.getElementById("quitBtn").addEventListener("click", quitToSelect);
+    document.getElementById("fightBtn").addEventListener("click", function(){ ac(); startMatch(); });
+
+    var paused = false;
+    document.getElementById("pauseBtn").addEventListener("click", function(){
+      paused = !paused;
+      this.textContent = paused ? "▶ Resume" : "❚❚ Pause";
+      if (paused) showBanner("PAUSED", ""); else hideBanner();
+    });
+
+    /* ---------------- Minting (simulated) ---------------- */
+    var RARITIES = [
+      { name:"COMMON", col:"#9a97ad", w:60 }, { name:"RARE", col:"#2ee6ff", w:29 },
+      { name:"EPIC", col:"#ff5d8f", w:9 }, { name:"LEGENDARY", col:"#ffd23e", w:2 }
+    ];
+    function mintCard(def, quiet){
+      var roll = Math.random()*100, acc = 0, rar = RARITIES[0];
+      for (var i=0;i<RARITIES.length;i++){ acc += RARITIES[i].w; if (roll <= acc){ rar = RARITIES[i]; break; } }
+      var id = Math.floor(1000 + Math.random()*9000);
+      var box = document.getElementById("collection");
+      var empty = document.getElementById("collectionEmpty");
+      if (empty) empty.remove();
+      var d = document.createElement("div");
+      d.className = "nft"; d.style.borderColor = rar.col;
+      d.innerHTML = '<canvas width="128" height="152"></canvas>' +
+        '<div class="nm">' + def.name + '</div>' +
+        '<div class="id">VICTORY #' + id + '</div>' +
+        '<span class="rr" style="background:' + rar.col + '">' + rar.name + '</span>';
+      drawSprite(d.querySelector("canvas").getContext("2d"), POSES.win, effPal(def), 8);
+      box.prepend(d);
+      sfx("coin");
+      if (!quiet) document.getElementById("collectionSec").scrollIntoView({ behavior:"smooth", block:"nearest" });
+    }
+
+    /* ---------------- HUD ---------------- */
+    function setBar(n, f){
+      var pct = Math.max(0, f.hp / f.maxHp * 100);
+      document.getElementById("hp" + n).style.width = pct + "%";
+      document.getElementById("ghost" + n).style.width = pct + "%";
+      document.getElementById("hpw" + n).classList.toggle("low", pct <= 25);
+    }
+    function setPips(n, f){
+      var el = document.getElementById("pips" + n);
+      el.innerHTML = "";
+      for (var i=0;i<2;i++){ var s = document.createElement("span"); s.className = "pip" + (i < f.wins ? " won" : ""); el.appendChild(s); }
+    }
+    function syncHUD(resetTimer){
+      if (!G) return;
+      setBar(1, G.p1); setBar(2, G.p2);
+      setPips(1, G.p1); setPips(2, G.p2);
+      if (resetTimer) document.getElementById("timer").textContent = "60";
+    }
+    function showBanner(big, sub){
+      document.getElementById("bannerBig").textContent = big;
+      document.getElementById("bannerBig").classList.remove("ko");
+      document.getElementById("bannerSub").textContent = sub || "";
+      document.getElementById("banner").classList.remove("hidden");
+    }
+    function hideBanner(){ document.getElementById("banner").classList.add("hidden"); }
+
+    /* ---------------- Input ---------------- */
+    var GAMEKEYS = ["KeyA","KeyD","KeyW","KeyS","KeyF","KeyG","KeyH",
+      "ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Comma","Period","Slash","Space"];
+    window.addEventListener("keydown", function(e){
+      if (G && GAMEKEYS.indexOf(e.code) >= 0) e.preventDefault();
+      keys[e.code] = true;
+    });
+    window.addEventListener("keyup", function(e){ keys[e.code] = false; });
+    Array.prototype.forEach.call(document.querySelectorAll(".tbtn"), function(btn){
+      var k = btn.getAttribute("data-k");
+      function on(e){ e.preventDefault(); touchState[k] = true; ac(); }
+      function off(e){ e.preventDefault(); touchState[k] = false; }
+      btn.addEventListener("touchstart", on, { passive:false });
+      btn.addEventListener("touchend", off, { passive:false });
+      btn.addEventListener("touchcancel", off, { passive:false });
+      btn.addEventListener("mousedown", on);
+      btn.addEventListener("mouseup", off);
+      btn.addEventListener("mouseleave", off);
+    });
+    function p1Input(){
+      return {
+        left:  keys["KeyA"] || touchState.left,
+        right: keys["KeyD"] || touchState.right,
+        jump:  keys["KeyW"] || touchState.jump,
+        block: keys["KeyS"] || touchState.block,
+        punch: keys["KeyF"] || touchState.punch,
+        kick:  keys["KeyG"] || touchState.kick,
+        special: keys["KeyH"] || touchState.special
+      };
+    }
+    function p2Input(){
+      return {
+        left:  keys["ArrowLeft"], right: keys["ArrowRight"],
+        jump:  keys["ArrowUp"],   block: keys["ArrowDown"],
+        punch: keys["Comma"],     kick:  keys["Period"], special: keys["Slash"]
+      };
+    }
+
+    /* ---------------- CPU AI ---------------- */
+    var DIFF = [
+      { react:.34, aggro:.35, block:.18, fire:.10 },
+      { react:.20, aggro:.55, block:.34, fire:.20 },
+      { react:.11, aggro:.78, block:.52, fire:.30 }
+    ];
+    function aiInput(f, foe){
+      var d = DIFF[difficulty];
+      var inp = { left:false, right:false, jump:false, block:false, punch:false, kick:false, special:false };
+      f.aiT -= 1/60;
+      var dist = Math.abs(foe.x - f.x);
+      var toward = foe.x > f.x ? "right" : "left";
+      var away = foe.x > f.x ? "left" : "right";
+      if (foe.state === "punch" || foe.state === "kick" || foe.state === "cast"){
+        if (dist < 190 && Math.random() < d.block * .3) f.aiPlan = "block";
+      }
+      if (f.aiT <= 0){
+        f.aiT = d.react * (0.7 + Math.random()*0.6);
+        var r = Math.random();
+        if (dist > 300)      f.aiPlan = (r < d.fire) ? "fire" : "approach";
+        else if (dist > 120) f.aiPlan = (r < d.aggro) ? "approach" : (r < d.aggro + .18 ? "jumpin" : "wait");
+        else                 f.aiPlan = (r < .42) ? "punch" : (r < .72 ? "kick" : (r < .84 ? "retreat" : "block"));
+        if (foe.hp <= 0) f.aiPlan = "wait";
+      }
+      switch(f.aiPlan){
+        case "approach": inp[toward] = true; break;
+        case "retreat":  inp[away] = true; break;
+        case "jumpin":   inp[toward] = true; inp.jump = true; if (dist < 130) inp.kick = true; break;
+        case "punch":    inp.punch = true; break;
+        case "kick":     inp.kick = true; break;
+        case "fire":     inp.special = true; break;
+        case "block":    inp.block = true; break;
+      }
+      return inp;
+    }
+
+    /* ---------------- Combat ---------------- */
+    function startAttack(f, kind){
+      f.state = kind; f.t = 0; f.attack = ATTACKS[kind];
+      f.hasHit = false; f.castDone = false; f.swung = false;
+      /* step into the strike — momentum carries the blow */
+      if (f.y >= FLOOR && f.attack.lunge) f.vx = f.facing * f.attack.lunge;
+      if (kind === "punch") sfx("punch");
+      else if (kind === "kick") sfx("kick");
+      else if (kind === "cast") sfx("fire");
+    }
+    function spawnParticles(x, y, col, n, spread){
+      for (var i=0;i<n;i++){
+        G.particles.push({
+          x:x, y:y, vx:(Math.random()-.5)*spread*2, vy:(Math.random()-.7)*spread,
+          life:.28 + Math.random()*.2, t:0, col:col, size:3 + Math.random()*4
+        });
+      }
+    }
+    function spawnImpact(x, y, dir, big){
+      /* sparks burst away from the point of contact, along the blow */
+      var n = big ? 12 : 8;
+      for (var i=0;i<n;i++){
+        var sp = 120 + Math.random()*260;
+        G.particles.push({
+          x:x, y:y, vx: dir * sp * (0.4 + Math.random()*0.6), vy:(Math.random()-.75)*sp*.8,
+          life:.2 + Math.random()*.22, t:0, col: Math.random() < .3 ? "#ffffff" : "#ffd23e",
+          size:2 + Math.random()*(big ? 5 : 3.5)
+        });
+      }
+      G.flashes.push({ x:x, y:y, t:0, life: big ? .16 : .12, big: big });
+    }
+    function spawnDust(x, y, n){
+      for (var i=0;i<n;i++){
+        G.particles.push({
+          x:x + (Math.random()-.5)*36, y:y - 2, vx:(Math.random()-.5)*90, vy:-20 - Math.random()*45,
+          life:.3 + Math.random()*.25, t:0, col:"#8d84a8", size:3 + Math.random()*4
+        });
+      }
+    }
+    function applyHit(att, def, dmg, atkDef){
+      var blocked = (def.state === "block");
+      var finalDmg = blocked ? Math.max(1, Math.round(dmg * .12)) : Math.round(dmg);
+      def.hp = Math.max(0, def.hp - finalDmg);
+      def.hurtFlash = blocked ? .06 : .16;
+      def.hitDir = att.facing;
+      var dir = att.facing;
+      var contactX = def.x - dir * 30;
+      var contactY = def.y - (atkDef.kind === "kick" ? 78 : 104);
+      if (blocked){
+        def.state = "blockstun"; def.t = 0; def.stunDur = atkDef.stun * .5;
+        def.vx = dir * atkDef.push * .45;
+        att.vx = -dir * 110; /* attacker bounces off a solid guard */
+        G.hitstop = Math.max(G.hitstop, .03);
+        sfx("block");
+        spawnParticles(contactX, contactY, "#2ee6ff", 5, 90);
+      } else {
+        def.state = "hit"; def.t = 0; def.attack = null; def.stunDur = atkDef.stun;
+        if (def.y >= FLOOR) def.vx = dir * atkDef.push;
+        if (atkDef.launch && def.y >= FLOOR){ def.vy = -atkDef.launch; def.y = FLOOR - 1; spawnDust(def.x, FLOOR + 14, 4); }
+        att.combo++; att.comboT = 1.1;
+        att.bestCombo = Math.max(att.bestCombo, att.combo);
+        G.hitstop = Math.max(G.hitstop, atkDef.hitstop);
+        sfx(atkDef.kind === "kick" ? "hitK" : (atkDef.kind === "punch" ? "hitP" : "hit"));
+        spawnImpact(contactX, contactY, dir, atkDef.dmg >= 9);
+      }
+      syncHUD(false);
+      G.shake = reducedMotion ? 0 : Math.min(9, 3 + finalDmg * .4);
+      if (def.hp <= 0 && G.phase === "fight"){ G.hitstop = Math.max(G.hitstop, .16); endRound(att, def, true); }
+    }
+    function tryMelee(att, def){
+      var a = att.attack;
+      if (!a || att.hasHit) return;
+      if (att.t < a.from || att.t > a.to) return;
+      var reach = a.range;
+      var dx = (def.x - att.x) * att.facing;
+      var dy = Math.abs(def.y - att.y);
+      if (dx > 8 && dx < reach + 34 && dy < 90){
+        att.hasHit = true;
+        var dmg = a.dmg * att.def.pow + (att.state === "kick" ? att.def.kickBonus : 0);
+        applyHit(att, def, dmg, a);
+      }
+    }
+
+    function stepFighter(f, foe, inp, dt){
+      f.t += dt;
+      if (f.fireCd > 0) f.fireCd -= dt;
+      if (f.hurtFlash > 0) f.hurtFlash -= dt;
+      if (f.comboT > 0){ f.comboT -= dt; if (f.comboT <= 0) f.combo = 0; }
+
+      var busy = (f.state === "punch" || f.state === "kick" || f.state === "cast" ||
+                  f.state === "hit" || f.state === "blockstun" || f.state === "ko" || f.state === "win");
+      var grounded = f.y >= FLOOR;
+
+      if (!busy && G.phase === "fight"){
+        if (inp.block && grounded){ f.state = "block"; }
+        else if (inp.punch && grounded){ startAttack(f, "punch"); }
+        else if (inp.kick && grounded){ startAttack(f, "kick"); }
+        else if (inp.special && grounded && f.fireCd <= 0){ startAttack(f, "cast"); }
+        else if (inp.jump && grounded){ f.vy = -790; f.state = "jump"; sfx("jump"); }
+        else {
+          var mv = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+          if (!grounded){ f.vx = mv * f.def.spd * .82; f.state = "jump"; }
+          else if (mv !== 0){
+            f.vx = mv * f.def.spd; f.state = "walk"; f.walkPhase += dt * 11;
+            if (inp.punch) startAttack(f, "punch");
+            else if (inp.kick) startAttack(f, "kick");
+          } else { f.vx = 0; f.state = "idle"; }
+        }
+        if (f.state === "block" && !inp.block) f.state = "idle";
+      }
+
+      /* attack progression */
+      if (f.state === "punch" || f.state === "kick"){
+        if (!f.swung && f.t >= f.attack.from){
+          f.swung = true;
+          sfx(f.attack.kind === "kick" ? "whooshK" : "whooshP");
+        }
+        tryMelee(f, foe);
+        if (f.t >= f.attack.dur){ f.state = grounded ? "idle" : "jump"; f.attack = null; }
+      }
+      if (f.state === "cast"){
+        if (!f.castDone && f.t >= f.attack.from){
+          f.castDone = true; f.fireCd = .95;
+          G.projectiles.push({ x: f.x + f.facing * 52, y: f.y - 104, vx: f.facing * 430, owner: f, col: f.def.fire, t: 0 });
+        }
+        if (f.t >= f.attack.dur){ f.state = "idle"; f.attack = null; }
+      }
+      if ((f.state === "hit" && f.t >= f.stunDur) || (f.state === "blockstun" && f.t >= f.stunDur)){
+        f.state = grounded ? "idle" : "jump";
+      }
+
+      /* physics */
+      var wasAir = f.y < FLOOR;
+      if (!grounded || f.vy < 0){ f.vy += 2100 * dt; f.y += f.vy * dt; if (f.y >= FLOOR){ f.y = FLOOR; f.vy = 0; if (f.state === "jump") f.state = "idle"; } }
+      else {
+        f.x += f.vx * dt;
+        f.vx *= Math.pow(.0001, dt); /* friction when grounded */
+        if (Math.abs(f.vx) < 4) f.vx = 0;
+        else if (Math.abs(f.vx) > 150 && Math.random() < .35) spawnDust(f.x - Math.sign(f.vx) * 18, FLOOR + 14, 1);
+      }
+      if (wasAir && f.y >= FLOOR) spawnDust(f.x, FLOOR + 14, 5);
+      if (!grounded) f.x += f.vx * dt;
+      f.x = Math.max(50, Math.min(W - 50, f.x));
+
+      /* face opponent */
+      if (G.phase === "fight" && grounded && !busy) f.facing = foe.x >= f.x ? 1 : -1;
+    }
+
+    function stepProjectiles(dt){
+      for (var i = G.projectiles.length - 1; i >= 0; i--){
+        var p = G.projectiles[i];
+        p.x += p.vx * dt; p.t += dt;
+        var foe = (p.owner === G.p1) ? G.p2 : G.p1;
+        var hitX = Math.abs(foe.x - p.x) < 40;
+        var hitY = Math.abs((foe.y - 80) - p.y) < 86;
+        if (hitX && hitY && foe.state !== "ko"){
+          applyHit(p.owner, foe, ATTACKS.cast.dmg * p.owner.def.pow, ATTACKS.cast);
+          G.projectiles.splice(i, 1); continue;
+        }
+        /* projectile clash */
+        for (var j = G.projectiles.length - 1; j >= 0; j--){
+          if (j !== i && Math.abs(G.projectiles[j].x - p.x) < 22 && G.projectiles[j].owner !== p.owner){
+            spawnParticles(p.x, p.y, "#ffffff", 8, 120);
+            G.projectiles.splice(Math.max(i,j), 1); G.projectiles.splice(Math.min(i,j), 1);
+            return;
+          }
+        }
+        if (p.x < -20 || p.x > W + 20) G.projectiles.splice(i, 1);
+      }
+    }
+
+    /* ---------------- Render ---------------- */
+    function fighterPose(f){
+      switch(f.state){
+        case "punch": return POSES.punch;
+        case "kick": return POSES.kick;
+        case "cast": return POSES.cast;
+        case "block": case "blockstun": return POSES.block;
+        case "hit": return POSES.hit;
+        case "jump": return POSES.jump;
+        case "win": return POSES.win;
+        case "walk": return (Math.floor(f.walkPhase) % 2 === 0) ? POSES.walkA : POSES.walkB;
+        default: return POSES.idle;
+      }
+    }
+    var FLASH_PAL = { s:"#ffffff", k:"#ffffff", h:"#ffffff", g:"#ffffff", d:"#ffffff", p:"#ffffff", b:"#ffffff", w:"#ffffff", f:"#ffffff" };
+    function drawFighter(f){
+      var U = 8, sw = 16 * U, sh = 19 * U;
+      /* shadow */
+      ctx.fillStyle = "rgba(0,0,0,.4)";
+      var shScale = 1 - Math.min(.5, (FLOOR - f.y) / 500);
+      ctx.beginPath();
+      ctx.ellipse(f.x, FLOOR + 16, 52 * shScale, 9 * shScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.save();
+      ctx.translate(Math.round(f.x), Math.round(f.y));
+      ctx.scale(f.facing, 1);
+      if (f.state === "ko"){
+        ctx.translate(-86, -58);
+        drawSprite(ctx, KO_MAP, f.pal || f.def.pal, U * .9);
+      } else {
+        var bob = (f.state === "idle") ? Math.round(Math.sin(performance.now() / 280 + f.x) * 1.6) : 0;
+        /* body language: snap back when struck, lean in when striking */
+        var tilt = 0, joltY = 0;
+        if (f.state === "hit"){
+          var hp1 = Math.max(0, 1 - f.t / Math.max(.01, f.stunDur));
+          tilt = -.17 * hp1; joltY = -3 * hp1;
+        } else if (f.state === "blockstun"){
+          var bp = Math.max(0, 1 - f.t / Math.max(.01, f.stunDur));
+          tilt = -.08 * bp;
+        } else if ((f.state === "punch" || f.state === "kick" || f.state === "cast") && f.attack){
+          var wind = f.t < f.attack.from ? (f.t / f.attack.from) : 1;
+          var strike = (f.t >= f.attack.from && f.t <= f.attack.to) ? 1 : .35;
+          tilt = (f.state === "kick" ? .13 : .09) * wind * strike;
+        }
+        if (tilt) ctx.rotate(tilt);
+        ctx.translate(-sw / 2, -sh + bob + joltY);
+        drawSprite(ctx, fighterPose(f), f.pal || f.def.pal, U);
+        if (f.hurtFlash > 0){
+          ctx.globalAlpha = Math.min(1, f.hurtFlash / .12);
+          drawSprite(ctx, fighterPose(f), FLASH_PAL, U);
+          ctx.globalAlpha = 1;
+        }
+      }
+      ctx.restore();
+    }
+    function drawProjectile(p){
+      var flick = Math.sin(p.t * 40) > 0 ? 1 : 0;
+      ctx.fillStyle = p.col;
+      ctx.fillRect(p.x - 12, p.y - 8, 24, 16);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(p.x - 6, p.y - 4, 12, 8);
+      ctx.fillStyle = p.col;
+      ctx.fillRect(p.x - (p.vx > 0 ? 20 : -16) - (flick ? 3 : 0), p.y - 4, 8, 8);
+    }
+    function render(){
+      ctx.save();
+      if (G.shake > 0){
+        ctx.translate((Math.random()-.5) * G.shake, (Math.random()-.5) * G.shake);
+        G.shake *= .86; if (G.shake < .4) G.shake = 0;
+      }
+      ctx.drawImage(bgCanvas, 0, 0);
+      /* draw far fighter first (loser behind) */
+      var order = [G.p1, G.p2];
+      order.sort(function(a,b){ return (a.state === "ko" ? -1 : 0) - (b.state === "ko" ? -1 : 0); });
+      order.forEach(drawFighter);
+      G.projectiles.forEach(drawProjectile);
+      /* impact star-flashes at the point of contact */
+      for (var fi = G.flashes.length - 1; fi >= 0; fi--){
+        var fl = G.flashes[fi];
+        var fp = fl.t / fl.life;
+        var fr = (fl.big ? 30 : 20) * (0.4 + fp * 0.9);
+        ctx.globalAlpha = Math.max(0, 1 - fp);
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (var a = 0; a < 4; a++){
+          var ang = a * Math.PI / 2 + .4;
+          ctx.moveTo(fl.x + Math.cos(ang) * fr * .3, fl.y + Math.sin(ang) * fr * .3);
+          ctx.lineTo(fl.x + Math.cos(ang) * fr, fl.y + Math.sin(ang) * fr);
+        }
+        ctx.stroke();
+        ctx.fillStyle = "#ffd23e";
+        ctx.fillRect(fl.x - 4, fl.y - 4, 8, 8);
+      }
+      for (var i = G.particles.length - 1; i >= 0; i--){
+        var pt = G.particles[i];
+        ctx.globalAlpha = Math.max(0, 1 - pt.t / pt.life);
+        ctx.fillStyle = pt.col;
+        ctx.fillRect(pt.x, pt.y, pt.size, pt.size);
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+
+    /* ---------------- Combo HUD ---------------- */
+    function syncCombo(){
+      [["combo1", G.p1], ["combo2", G.p2]].forEach(function(pair){
+        var el = document.getElementById(pair[0]), f = pair[1];
+        el.textContent = (f.combo >= 2 && f.comboT > 0) ? (f.combo + " HIT COMBO!") : "";
+      });
+    }
+
+    /* ---------------- Main loop ---------------- */
+    var lastTime = 0;
+    function loop(now){
+      if (!G) return;
+      requestAnimationFrame(loop);
+      var dt = Math.min(.033, (now - lastTime) / 1000 || .016);
+      lastTime = now;
+      if (paused) return;
+
+      /* hit-stop: freeze the world for a beat on impact so blows land heavy.
+         Banners keep real time; fighters, timer and particles hold. */
+      if (G.hitstop > 0){
+        G.hitstop -= dt;
+        G.phaseT += dt;
+        if (G.phase === "roundEnd" && G.phaseT >= 1.9){
+          if (G.p1.wins >= 2 || G.p2.wins >= 2){ endMatch(); }
+          else { G.round++; resetRound(); }
+        }
+        render();
+        return;
+      }
+      /* K.O. slow-motion: brief dramatic crawl, then ease back to full speed */
+      if (G.slowT > 0){ G.slowT -= dt; if (G.slowT <= 0) G.timeScale = 1; }
+      dt *= (G.timeScale || 1);
+
+      G.phaseT += dt;
+
+      if (G.phase === "intro"){
+        if (G.phaseT >= 1.15){ G.phase = "fight"; hideBanner(); }
+      } else if (G.phase === "fight"){
+        G.timer -= dt;
+        document.getElementById("timer").textContent = Math.max(0, Math.ceil(G.timer));
+        if (G.timer <= 0){
+          var w = G.p1.hp === G.p2.hp ? null : (G.p1.hp > G.p2.hp ? G.p1 : G.p2);
+          var l = w === G.p1 ? G.p2 : (w === G.p2 ? G.p1 : null);
+          endRound(w, l, false);
+        }
+      } else if (G.phase === "roundEnd"){
+        if (G.phaseT >= 1.9){
+          if (G.p1.wins >= 2 || G.p2.wins >= 2){ endMatch(); }
+          else { G.round++; resetRound(); }
+        }
+      }
+
+      if (G.phase === "fight" || G.phase === "intro"){
+        var in1 = G.phase === "fight" ? p1Input() : {};
+        var in2 = G.phase === "fight" ? (G.p2.human ? p2Input() : aiInput(G.p2, G.p1)) : {};
+        stepFighter(G.p1, G.p2, in1, dt);
+        stepFighter(G.p2, G.p1, in2, dt);
+        /* body push-apart */
+        var dx = G.p2.x - G.p1.x;
+        if (Math.abs(dx) < 62 && Math.abs(G.p1.y - G.p2.y) < 60){
+          var push = (62 - Math.abs(dx)) / 2 * (dx >= 0 ? 1 : -1);
+          G.p1.x -= push; G.p2.x += push;
+          G.p1.x = Math.max(50, Math.min(W-50, G.p1.x));
+          G.p2.x = Math.max(50, Math.min(W-50, G.p2.x));
+        }
+        stepProjectiles(dt);
+      } else {
+        /* keep physics settling during round end */
+        stepFighter(G.p1, G.p2, {}, dt);
+        stepFighter(G.p2, G.p1, {}, dt);
+      }
+      /* particles */
+      for (var i = G.particles.length - 1; i >= 0; i--){
+        var pt = G.particles[i];
+        pt.t += dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 500 * dt;
+        if (pt.t >= pt.life) G.particles.splice(i, 1);
+      }
+      for (var fi2 = G.flashes.length - 1; fi2 >= 0; fi2--){
+        G.flashes[fi2].t += dt;
+        if (G.flashes[fi2].t >= G.flashes[fi2].life) G.flashes.splice(fi2, 1);
+      }
+      syncCombo();
+      render();
+    }
+
+    /* ================================================================
+       PI SHOP — real Pi payments for cosmetic skins & card packs.
+       Flow (Pi Platform): Pi.authenticate → Pi.createPayment →
+       server approval (POST {backend}/approve, server calls the Pi
+       Platform API with its API key) → user confirms in Pi wallet →
+       server completion (POST {backend}/complete) → item granted.
+       PXL wagers never touch Pi; they stay demo-only.
+       ================================================================ */
+    var SHOP_ITEMS = [
+      { id:"skin-gold-blaze",    type:"skin", name:"24K GOLD BLAZE",  fighter:"blaze", price:2,
+        pal:{ g:"#e8b71f", d:"#8a6508", p:"#2b2b3a", b:"#fff3b0", h:"#171106" } },
+      { id:"skin-midnight-volt", type:"skin", name:"MIDNIGHT VOLT",   fighter:"volt",  price:1.5,
+        pal:{ g:"#23233d", d:"#0d0d1a", p:"#12121f", b:"#8f6bff", h:"#0a0a12" } },
+      { id:"skin-crimson-bruno", type:"skin", name:"CRIMSON BRUNO",   fighter:"bruno", price:1.5,
+        pal:{ g:"#a31621", d:"#5e0d14", b:"#ffd23e", h:"#1c0b0b" } },
+      { id:"skin-frost-nova",    type:"skin", name:"FROST NOVA",      fighter:"nova",  price:2,
+        pal:{ g:"#bfe9ff", d:"#5ea8c9", p:"#eaf7ff", b:"#2ee6ff", h:"#eaf7ff" } },
+      { id:"pack-victory-3",     type:"pack", name:"VICTORY CARD PACK ×3", fighter:null, price:1 }
+    ];
+    var ownedSkins = {};    /* itemId -> true (session only) */
+    var equippedSkin = {};  /* fighterId -> itemId */
+    function shopItem(id){ for (var i=0;i<SHOP_ITEMS.length;i++) if (SHOP_ITEMS[i].id === id) return SHOP_ITEMS[i]; return null; }
+    function fighterDef(id){ for (var i=0;i<ROSTER.length;i++) if (ROSTER[i].id === id) return ROSTER[i]; return ROSTER[0]; }
+    function effPal(def){
+      var p = {}, k;
+      for (k in def.pal) p[k] = def.pal[k];
+      var sk = equippedSkin[def.id] ? shopItem(equippedSkin[def.id]) : null;
+      if (sk && ownedSkins[sk.id]) for (k in sk.pal) p[k] = sk.pal[k];
+      return p;
+    }
+    function refreshCardPreviews(){
+      Array.prototype.forEach.call(cardsEl.children, function(card, i){
+        var cvv = card.querySelector("canvas");
+        var c2 = cvv.getContext("2d");
+        c2.clearRect(0, 0, cvv.width, cvv.height);
+        drawSprite(c2, POSES.idle, effPal(ROSTER[i]), 8);
+      });
+    }
+
+    var piUser = null;
+    var shopMsgEl = document.getElementById("shopMsg");
+    function shopMsg(t){ shopMsgEl.textContent = t; }
+    function backendReady(){ return !!(PI_CONFIG.backendBaseUrl && PI_CONFIG.backendBaseUrl.length > 4); }
+    function postBackend(path, payload){
+      if (!backendReady()) return Promise.resolve(false);
+      return fetch(PI_CONFIG.backendBaseUrl.replace(/\/+$/, "") + "/" + path, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      }).then(function(r){ return r.ok; }).catch(function(){ return false; });
+    }
+    function grantItem(item){
+      if (!item) return;
+      if (item.type === "skin"){
+        ownedSkins[item.id] = true;
+        equippedSkin[item.fighter] = item.id;
+        refreshShop(); refreshCardPreviews();
+      } else if (item.type === "pack"){
+        for (var i=0;i<3;i++) mintCard(ROSTER[Math.floor(Math.random()*ROSTER.length)], true);
+        document.getElementById("collectionSec").scrollIntoView({ behavior:"smooth", block:"nearest" });
+      }
+    }
+    function onIncompletePayment(payment){
+      /* a previous payment was left unfinished — ask the server to complete it */
+      if (!payment || !payment.identifier) return;
+      var txid = payment.transaction && payment.transaction.txid;
+      postBackend("complete", { paymentId: payment.identifier, txid: txid }).then(function(ok){
+        if (ok && payment.metadata && payment.metadata.itemId){
+          grantItem(shopItem(payment.metadata.itemId));
+          shopMsg("Recovered an earlier payment — your item was delivered.");
+        }
+      });
+    }
+    function piSignIn(done){
+      if (!window.Pi){ shopMsg("Pi isn't available here — open this game inside Pi Browser to sign in and pay with Pi."); return; }
+      shopMsg("Signing in with Pi…");
+      Pi.authenticate(["username", "payments"], onIncompletePayment).then(function(auth){
+        piUser = auth.user;
+        document.getElementById("piUser").innerHTML = 'Signed in as <span class="addr">@' + piUser.username + "</span>";
+        document.getElementById("piSignInBtn").textContent = "Signed in ✓";
+        shopMsg("Signed in as @" + piUser.username + ". Pick a skin or a pack below.");
+        if (done) done();
+      }).catch(function(err){
+        shopMsg("Pi sign-in failed: " + (err && err.message ? err.message : "cancelled or unavailable."));
+      });
+    }
+    document.getElementById("piSignInBtn").addEventListener("click", function(){ piSignIn(null); });
+
+    function buyItem(item){
+      if (!window.Pi){ shopMsg("Open this game inside Pi Browser to pay with real Pi — the Pi SDK isn't available in a regular browser."); return; }
+      if (!backendReady()){ shopMsg("Buys are paused: the game server isn't connected yet, so payments can't be approved or settled. See the setup note below."); return; }
+      if (!piUser){ piSignIn(function(){ buyItem(item); }); return; }
+      shopMsg("Creating your Pi payment for " + item.name + "…");
+      try {
+        Pi.createPayment({
+          amount: item.price,
+          memo: item.name + " — Retro Pixel Fighter",
+          metadata: { itemId: item.id }
+        }, {
+          onReadyForServerApproval: function(paymentId){
+            shopMsg("Payment created — the game server is approving it…");
+            postBackend("approve", { paymentId: paymentId }).then(function(ok){
+              if (!ok) shopMsg("The game server didn't approve that payment, so it can't settle. Check the backend and its Pi Platform API key — nothing was granted.");
+            });
+          },
+          onReadyForServerCompletion: function(paymentId, txid){
+            postBackend("complete", { paymentId: paymentId, txid: txid }).then(function(ok){
+              if (ok){ grantItem(item); shopMsg("Payment complete — " + item.name + " is yours. Enjoy!"); sfx("coin"); }
+              else shopMsg("The game server couldn't complete that payment. If Pi left your wallet, sign in again and the game will try to recover it — nothing was granted yet.");
+            });
+          },
+          onCancel: function(){ shopMsg("Payment cancelled — no Pi was spent."); },
+          onError: function(err){ shopMsg("Payment error: " + (err && err.message ? err.message : "something went wrong.")); }
+        });
+      } catch(e){
+        shopMsg("Couldn't start the payment: " + (e && e.message ? e.message : "Pi SDK error."));
+      }
+    }
+
+    function refreshShop(){
+      var grid = document.getElementById("shopGrid");
+      grid.innerHTML = "";
+      SHOP_ITEMS.forEach(function(item){
+        var d = document.createElement("div");
+        d.className = "shopitem";
+        var owned = item.type === "skin" && ownedSkins[item.id];
+        var equipped = owned && equippedSkin[item.fighter] === item.id;
+        var previewPal, forTxt;
+        if (item.type === "skin"){
+          var base = fighterDef(item.fighter), merged = {}, k;
+          for (k in base.pal) merged[k] = base.pal[k];
+          for (k in item.pal) merged[k] = item.pal[k];
+          previewPal = merged;
+          forTxt = "Skin for " + base.name;
+        } else {
+          previewPal = { s:"#f0b285", k:"#1c1420", h:"#171106", g:"#e8b71f", d:"#8a6508", p:"#2b2b3a", b:"#fff3b0", w:"#ffffff", f:"#402a1e" };
+          forTxt = "3 random victory cards";
+        }
+        d.innerHTML = '<canvas width="128" height="152"></canvas>' +
+          '<div class="nm">' + item.name + '</div>' +
+          '<p class="for">' + forTxt + '</p>' +
+          '<p class="price">π ' + item.price + '</p>';
+        drawSprite(d.querySelector("canvas").getContext("2d"), item.type === "skin" ? POSES.idle : POSES.win, previewPal, 8);
+        var btn = document.createElement("button");
+        btn.type = "button";
+        if (owned){
+          btn.className = "pibtn alt";
+          btn.textContent = equipped ? "Equipped ✓ — tap to remove" : "Equip skin";
+          btn.addEventListener("click", function(){
+            if (equippedSkin[item.fighter] === item.id) delete equippedSkin[item.fighter];
+            else equippedSkin[item.fighter] = item.id;
+            refreshShop(); refreshCardPreviews(); sfx("select");
+          });
+        } else {
+          btn.className = "pibtn";
+          btn.textContent = backendReady() ? ("Buy · π " + item.price) : "Buy — needs game server";
+          btn.addEventListener("click", function(){ buyItem(item); });
+        }
+        d.appendChild(btn);
+        grid.appendChild(d);
+      });
+    }
+
+    /* Pi init + status panel */
+    (function initPi(){
+      var badge = document.getElementById("piModeBadge");
+      if (PI_CONFIG.sandbox){ badge.textContent = "SANDBOX · TEST-PI"; }
+      else { badge.textContent = "MAINNET · REAL PI"; badge.classList.add("live"); }
+      if (window.Pi){
+        try { Pi.init({ version: "2.0", sandbox: !!PI_CONFIG.sandbox }); } catch(e){}
+        document.getElementById("piUser").textContent = "Pi Browser detected — sign in to shop with Pi.";
+      }
+      var note = document.getElementById("piBackendNote");
+      if (backendReady()){
+        note.textContent = "Game server connected (" + PI_CONFIG.backendBaseUrl + "). It approves and completes each payment with the Pi Platform API key, so purchases settle in " +
+          (PI_CONFIG.sandbox ? "sandbox test-Pi." : "real Pi on mainnet.");
+      } else {
+        note.innerHTML = "<b>Backend needed before Pi buys can settle:</b> this page runs the full Pi payment flow " +
+          "(sign-in → create payment → approval → completion), but Pi requires a server to approve and complete every payment. " +
+          "Run a small game server that holds your <b>Pi Platform API key</b> (Pi Developer Portal → your app — the key belongs on the server, never in this page), " +
+          "expose <b>POST /approve</b> and <b>POST /complete</b>, then set <b>PI_CONFIG.backendBaseUrl</b> at the top of this file. " +
+          "Current mode: <b>" + (PI_CONFIG.sandbox ? "SANDBOX — test-Pi only, no real Pi moves" : "MAINNET — real Pi once the backend is live") + "</b>.";
+      }
+      refreshShop();
+    })();
+    </script>
+  </body>
+</html>
