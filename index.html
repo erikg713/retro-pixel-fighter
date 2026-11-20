@@ -6,9 +6,6 @@
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="data:," />
     <title>Retro Pixel Fighter</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
     <script src="https://sdk.minepi.com/pi-sdk.js"></script>
     <script>
     /* ================================================================
@@ -30,6 +27,10 @@
     };
     </script>
     <style>
+      /* Arcade fonts, self-hosted (latin subsets) so the game loads no
+         third-party resources other than the Pi SDK itself. */
+      @font-face{ font-family:"Press Start 2P"; font-style:normal; font-weight:400; font-display:swap; src:url("fonts/press-start-2p-latin.woff2") format("woff2"); }
+      @font-face{ font-family:"VT323"; font-style:normal; font-weight:400; font-display:swap; src:url("fonts/vt323-latin.woff2") format("woff2"); }
       :root{
         --bg:#07070f;
         --panel:#101020;
@@ -213,6 +214,7 @@
       .nft .rr{ font-family:"Press Start 2P", monospace; font-size:8px; padding:3px 4px; display:inline-block; margin-top:4px; color:#0a0a14; }
       .empty{ color:var(--dim); font-size:20px; }
       footer{ margin-top:30px; color:var(--dim); font-size:17px; text-align:center; }
+      footer a{ color:var(--cyan); }
 
       /* ---------- Pi shop ---------- */
       .pibar{
@@ -387,7 +389,7 @@
         </div>
       </section>
 
-      <footer>Built for the arcade. Every fighter, token and card on this page is original and in-game only.</footer>
+      <footer>Built for the arcade. Every fighter, token and card on this page is original and in-game only.<br><a href="privacy.html">Privacy Policy</a></footer>
     </div>
 
     <script>
