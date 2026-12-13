@@ -1,0 +1,12 @@
+{
+  "name": "retro-pixel-fighter",
+  "private": true,
+  "version": "1.1.0",
+  "description": "Retro Pixel Fighter — Pi mainnet game with server-verified Pi payments",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "2.9.0"
+  }
+}
