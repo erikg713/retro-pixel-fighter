@@ -11,19 +11,21 @@
     /* ================================================================
        SITE CONFIG — EDIT THESE VALUES TO GO LIVE
        ----------------------------------------------------------------
-       PI_CONFIG: Pi Network shop payments. sandbox:true = test-Pi in
-       the Pi Browser sandbox (Developer Portal "sandbox" app). For
-       mainnet set sandbox:false. backendBaseUrl must point at YOUR
+       PI_CONFIG: Pi Network shop payments. sandbox:false = real Pi
+       on mainnet (Developer Portal mainnet app). backendBaseUrl must point at YOUR
        game server, which holds the Pi Platform API key (from the Pi
        Developer Portal — never put that key in this page) and exposes:
          POST {backendBaseUrl}/approve   { paymentId }
          POST {backendBaseUrl}/complete  { paymentId, txid }
+         POST {backendBaseUrl}/owns      { accessToken }  (server-side ownership — the server is truth)
+         POST {backendBaseUrl}/cancel    { paymentId }    (clears a stuck txid-less payment)
+         POST {backendBaseUrl}/reward    { adId, accessToken } (verifies a rewarded ad with Pi, then grants +250 PXL — max 5/day)
        The server calls the Pi Platform API to approve/complete each
        payment; until it is configured, Pi buys stay disabled.
        ================================================================ */
     var PI_CONFIG = {
-      sandbox: true,          /* true = test-Pi sandbox, false = mainnet */
-      backendBaseUrl: "https://retro-pixel-fighter.vercel.app/api" /* Vercel serverless backend (api/approve, api/complete) */
+      sandbox: false,          /* true = test-Pi sandbox, false = mainnet */
+      backendBaseUrl: "https://retro-pixel-fighter-mainnet.vercel.app/api" /* Vercel serverless backend (api/approve, api/complete) */
     };
     </script>
     <style>
@@ -844,6 +846,7 @@
 
     function endMatch(){
       G.phase = "matchEnd"; G.over = true;
+      bumpMatchesPlayed();
       var w = G.p1.wins > G.p2.wins ? G.p1 : G.p2;
       G.winner = w;
       var p1Won = (w === G.p1);
@@ -878,11 +881,15 @@
             (p1Won ? '<button type="button" id="mintBtn" class="alt">Mint victory card</button>' : '') +
             '<button type="button" id="changeBtn" class="alt">Change fighter</button>' +
           '</div>' +
+          (window.Pi ? '<div class="rbtns" style="margin-top:8px;"><button type="button" id="rewardAdBtn" class="alt">📺 Watch ad · +250 PXL</button></div>' +
+            '<p id="adStatus" class="tiny" style="text-align:center; margin-top:6px;"></p>' : '') +
         '</div>';
       rb.classList.remove("hidden");
       hideBanner();
-      document.getElementById("rematchBtn").addEventListener("click", function(){ sfx("select"); startMatchFresh(); });
-      document.getElementById("changeBtn").addEventListener("click", quitToSelect);
+      document.getElementById("rematchBtn").addEventListener("click", function(){ sfx("select"); withInterstitial(startMatchFresh); });
+      document.getElementById("changeBtn").addEventListener("click", function(){ withInterstitial(quitToSelect); });
+      var rewardBtn = document.getElementById("rewardAdBtn");
+      if (rewardBtn) rewardBtn.addEventListener("click", function(){ watchRewardedAd(rewardBtn, document.getElementById("adStatus")); });
       var mintBtn = document.getElementById("mintBtn");
       if (mintBtn) mintBtn.addEventListener("click", function(){ mintCard(w.def); mintBtn.disabled = true; mintBtn.textContent = "Minted ✓"; });
     }
@@ -1423,8 +1430,21 @@
         pal:{ g:"#bfe9ff", d:"#5ea8c9", p:"#eaf7ff", b:"#2ee6ff", h:"#eaf7ff" } },
       { id:"pack-victory-3",     type:"pack", name:"VICTORY CARD PACK ×3", fighter:null, price:1 }
     ];
-    var ownedSkins = {};    /* itemId -> true (session only) */
+    var ownedSkins = {};    /* itemId -> true. Server is truth (see syncOwnership);
+                               localStorage below is a display cache only. */
     var equippedSkin = {};  /* fighterId -> itemId */
+    try {
+      var _cached = JSON.parse(localStorage.getItem("rpf-owned-skins") || "{}");
+      if (_cached && typeof _cached === "object") ownedSkins = _cached;
+      var _eq = JSON.parse(localStorage.getItem("rpf-equipped-skins") || "{}");
+      if (_eq && typeof _eq === "object") equippedSkin = _eq;
+    } catch(e){}
+    function saveOwnedCache(){
+      try {
+        localStorage.setItem("rpf-owned-skins", JSON.stringify(ownedSkins));
+        localStorage.setItem("rpf-equipped-skins", JSON.stringify(equippedSkin));
+      } catch(e){}
+    }
     function shopItem(id){ for (var i=0;i<SHOP_ITEMS.length;i++) if (SHOP_ITEMS[i].id === id) return SHOP_ITEMS[i]; return null; }
     function fighterDef(id){ for (var i=0;i<ROSTER.length;i++) if (ROSTER[i].id === id) return ROSTER[i]; return ROSTER[0]; }
     function effPal(def){
@@ -1444,14 +1464,16 @@
     }
 
     var piUser = null;
+    var piAccessToken = null; /* from Pi.authenticate — sent to /api/owns only */
     var shopMsgEl = document.getElementById("shopMsg");
     function shopMsg(t){ shopMsgEl.textContent = t; }
     function backendReady(){ return !!(PI_CONFIG.backendBaseUrl && PI_CONFIG.backendBaseUrl.length > 4); }
     function postBackend(path, payload){
-      /* Returns { ok, status, detail } so the shop can show the server's
-         exact answer instead of a generic failure — that detail is what
-         distinguishes a bad key, a Pi rejection, and a network stall. */
-      if (!backendReady()) return Promise.resolve({ ok: false, status: 0, detail: "no server configured" });
+      /* Returns { ok, status, detail, data } so the shop can show the
+         server's exact answer instead of a generic failure — that detail
+         is what distinguishes a bad key, a Pi rejection, and a network
+         stall. `data` is the parsed JSON body (null when unparsable). */
+      if (!backendReady()) return Promise.resolve({ ok: false, status: 0, detail: "no server configured", data: null });
       var ctrl = null;
       try {
         ctrl = new AbortController();
@@ -1464,12 +1486,31 @@
       if (ctrl) opts.signal = ctrl.signal;
       return fetch(PI_CONFIG.backendBaseUrl.replace(/\/+$/, "") + "/" + path, opts).then(function(r){
         return r.text().then(function(t){
-          var detail = "";
-          try { var j = JSON.parse(t); detail = (j && (j.detail || j.error)) || ""; } catch(e){}
-          return { ok: r.ok, status: r.status, detail: (detail || t || "").slice(0, 160) };
+          var detail = "", data = null;
+          try { var j = JSON.parse(t); data = j; detail = (j && (j.detail || j.error)) || ""; } catch(e){}
+          return { ok: r.ok, status: r.status, detail: (detail || t || "").slice(0, 160), data: data };
         });
       }).catch(function(e){
-        return { ok: false, status: 0, detail: "network error (" + (e && e.name ? e.name : "fetch failed") + ")" };
+        return { ok: false, status: 0, detail: "network error (" + (e && e.name ? e.name : "fetch failed") + ")", data: null };
+      });
+    }
+    /* Server-side ownership: the server validates the Pi access token and
+       reads the payment ledger, so ownership survives a cleared cache and
+       can't be faked by editing localStorage. Called on sign-in and after
+       every purchase; localStorage is only a display cache. */
+    function syncOwnership(){
+      if (!piAccessToken) return Promise.resolve(false);
+      return postBackend("owns", { accessToken: piAccessToken }).then(function(res){
+        if (!res.ok || !res.data || !res.data.skins) return false;
+        ownedSkins = {};
+        res.data.skins.forEach(function(id){ ownedSkins[id] = true; });
+        /* drop equipped skins the server no longer lists */
+        Object.keys(equippedSkin).forEach(function(f){
+          if (!ownedSkins[equippedSkin[f]]) delete equippedSkin[f];
+        });
+        saveOwnedCache();
+        refreshShop(); refreshCardPreviews();
+        return true;
       });
     }
     function grantItem(item){
@@ -1484,14 +1525,31 @@
       }
     }
     function onIncompletePayment(payment){
-      /* a previous payment was left unfinished — ask the server to complete it */
+      /* A previous payment was left unfinished.
+         - With a txid: ask the server to complete it (it verifies the
+           payment with Pi and records it in the ledger), then sync
+           ownership from the server. A recovered pack still mints its
+           cards here — packs are one-time consumables, never re-granted
+           by the ownership sync.
+         - Without a txid: nothing was ever sent, so ask the server to
+           cancel it with Pi — otherwise the stuck payment can block
+           future payments. */
       if (!payment || !payment.identifier) return;
       var txid = payment.transaction && payment.transaction.txid;
+      if (!txid){
+        postBackend("cancel", { paymentId: payment.identifier }).then(function(res){
+          if (res.ok) shopMsg("Cleared an unfinished payment — you can shop again.");
+          else shopMsg("Found an unfinished payment and couldn't clear it (server said: " + res.status + " " + res.detail + "). Try signing in again.");
+        });
+        return;
+      }
       postBackend("complete", { paymentId: payment.identifier, txid: txid }).then(function(res){
-        if (res.ok && payment.metadata && payment.metadata.itemId){
-          grantItem(shopItem(payment.metadata.itemId));
+        if (!res.ok) return;
+        var item = payment.metadata && payment.metadata.itemId ? shopItem(payment.metadata.itemId) : null;
+        if (item && item.type === "pack") grantItem(item);
+        syncOwnership().then(function(){
           shopMsg("Recovered an earlier payment — your item was delivered.");
-        }
+        });
       });
     }
     function piSignIn(done){
@@ -1499,9 +1557,11 @@
       shopMsg("Signing in with Pi…");
       Pi.authenticate(["username", "payments"], onIncompletePayment).then(function(auth){
         piUser = auth.user;
+        piAccessToken = auth.accessToken || null;
         document.getElementById("piUser").innerHTML = 'Signed in as <span class="addr">@' + piUser.username + "</span>";
         document.getElementById("piSignInBtn").textContent = "Signed in ✓";
         shopMsg("Signed in as @" + piUser.username + ". Pick a skin or a pack below.");
+        syncOwnership();
         if (done) done();
       }).catch(function(err){
         shopMsg("Pi sign-in failed: " + (err && err.message ? err.message : "cancelled or unavailable."));
@@ -1529,7 +1589,16 @@
           },
           onReadyForServerCompletion: function(paymentId, txid){
             postBackend("complete", { paymentId: paymentId, txid: txid }).then(function(res){
-              if (res.ok){ grantItem(item); shopMsg("Payment complete — " + item.name + " is yours. Enjoy!"); sfx("coin"); }
+              if (res.ok){
+                /* Packs are one-time consumables: mint the cards now.
+                   Skins unlock from the server ownership sync — the
+                   server, not this page, decides what you own. */
+                if (item.type === "pack") grantItem(item);
+                syncOwnership().then(function(){
+                  shopMsg("Payment complete — " + item.name + " is yours. Enjoy!");
+                  sfx("coin");
+                });
+              }
               else shopMsg("The game server couldn't complete that payment (server said: " + res.status + " " + res.detail + "). If Pi left your wallet, sign in again and the game will try to recover it — nothing was granted yet.");
             });
           },
@@ -1573,6 +1642,7 @@
           btn.addEventListener("click", function(){
             if (equippedSkin[item.fighter] === item.id) delete equippedSkin[item.fighter];
             else equippedSkin[item.fighter] = item.id;
+            saveOwnedCache();
             refreshShop(); refreshCardPreviews(); sfx("select");
           });
         } else {
@@ -1585,6 +1655,108 @@
       });
     }
 
+    /* ---------------- Pi Ad Network (interstitial + rewarded) ----------------
+       Interstitial: attempted at the match-end transition (Rematch / Change
+       fighter) on every 2nd completed match — never blocks the game: any
+       failure or missing ad just proceeds straight to the next screen.
+       Rewarded: the result screen offers "Watch ad · +250 PXL" when the
+       game runs in Pi Browser. The reward is granted ONLY after the server
+       verifies the ad with Pi (mediator_ack_status === "granted"); a
+       missing adId (the app isn't approved to the Ad Network yet) or a
+       failed verification grants nothing. The 5/day cap is enforced
+       server-side. */
+    var adsSupported = false;
+    var adsChecked = false;
+    var REWARD_PXL = 250;
+    function checkAdsSupport(){
+      if (adsChecked || !window.Pi || !Pi.nativeFeaturesList) return Promise.resolve(adsSupported);
+      adsChecked = true;
+      return Pi.nativeFeaturesList().then(function(list){
+        adsSupported = Array.isArray(list) && list.indexOf("ad_network") !== -1;
+        return adsSupported;
+      }).catch(function(){ adsSupported = false; return false; });
+    }
+    function adsReady(){ return !!(window.Pi && Pi.Ads && adsSupported); }
+    function showInterstitialAd(){
+      /* Best-effort only: resolves no matter what, so the game never stalls
+         on an ad. 60s safety net — if the ad flow hangs, the game moves on. */
+      if (!adsReady()) return Promise.resolve(false);
+      var flow = Promise.resolve().then(function(){
+        return Pi.Ads.isAdReady("interstitial");
+      }).then(function(r){
+        if (r && r.ready === true) return Pi.Ads.showAd("interstitial");
+        return Pi.Ads.requestAd("interstitial").then(function(rr){
+          if (!rr || rr.result !== "AD_LOADED") return null;
+          return Pi.Ads.showAd("interstitial");
+        });
+      }).then(function(){ return true; }).catch(function(){ return false; });
+      var timeout = new Promise(function(resolve){ setTimeout(function(){ resolve(false); }, 60000); });
+      return Promise.race([flow, timeout]);
+    }
+    function matchesPlayed(){
+      try { return parseInt(window.localStorage.getItem("rpf-matches") || "0", 10) || 0; } catch(e){ return 0; }
+    }
+    function bumpMatchesPlayed(){
+      try { window.localStorage.setItem("rpf-matches", String(matchesPlayed() + 1)); } catch(e){}
+    }
+    function withInterstitial(next){
+      /* Run the interstitial (every 2nd match), then the transition. */
+      if (matchesPlayed() % 2 !== 0 || !adsReady()){ next(); return; }
+      showInterstitialAd().then(function(){ next(); });
+    }
+    function ensureDemoWallet(){
+      if (wallet.connected) return;
+      wallet.connected = true;
+      wallet.address = "0x" + hex(4) + "…" + hex(4);
+      if (wallet.balance === 0) wallet.balance = 1000;
+    }
+    function watchRewardedAd(btn, statusEl){
+      if (!window.Pi || !Pi.Ads){ statusEl.textContent = "Ads need Pi Browser — open the game there to watch ads."; return; }
+      if (!piUser){ piSignIn(function(){ watchRewardedAd(btn, statusEl); }); return; }
+      if (!adsSupported){
+        statusEl.textContent = "Ads aren't available in this Pi Browser — update Pi Browser and try again.";
+        return;
+      }
+      btn.disabled = true;
+      statusEl.textContent = "Loading ad…";
+      Pi.Ads.showAd("rewarded").then(function(showRes){
+        if (!showRes || showRes.result !== "AD_REWARDED"){
+          statusEl.textContent = "Ad didn't finish — no reward this time.";
+          btn.disabled = false;
+          return;
+        }
+        if (!showRes.adId){
+          statusEl.textContent = "Rewarded ads aren't enabled for this app yet — the Pi Ad Network hasn't approved it, so no reward can be verified.";
+          btn.disabled = false;
+          return;
+        }
+        statusEl.textContent = "Verifying ad…";
+        return postBackend("reward", { adId: showRes.adId, accessToken: piAccessToken }).then(function(res){
+          if (res.ok && res.data && res.data.rewarded === true){
+            ensureDemoWallet();
+            wallet.balance += res.data.amount || REWARD_PXL;
+            renderWallet();
+            sfx("coin");
+            statusEl.textContent = "+" + (res.data.amount || REWARD_PXL) + " PXL banked!";
+            btn.disabled = true;
+            btn.textContent = "Reward claimed ✓";
+          } else if (res.ok && res.data && res.data.alreadyGranted){
+            statusEl.textContent = "That ad already paid out — watch a new one for another reward.";
+            btn.disabled = false;
+          } else if (res.ok && res.data && res.data.reason === "daily limit reached"){
+            statusEl.textContent = "Daily ad-reward limit reached (5/day) — come back tomorrow.";
+            btn.disabled = false;
+          } else {
+            statusEl.textContent = "Ad couldn't be verified — no reward granted. " + (res.detail ? "(" + res.detail + ")" : "Try again later.");
+            btn.disabled = false;
+          }
+        });
+      }).catch(function(){
+        statusEl.textContent = "Ad couldn't load — try again later.";
+        btn.disabled = false;
+      });
+    }
+
     /* Pi init + status panel */
     (function initPi(){
       var badge = document.getElementById("piModeBadge");
@@ -1592,6 +1764,7 @@
       else { badge.textContent = "MAINNET · REAL PI"; badge.classList.add("live"); }
       if (window.Pi){
         try { Pi.init({ version: "2.0", sandbox: !!PI_CONFIG.sandbox }); } catch(e){}
+        checkAdsSupport();
         document.getElementById("piUser").textContent = "Pi Browser detected — sign in to shop with Pi.";
       }
       var note = document.getElementById("piBackendNote");
